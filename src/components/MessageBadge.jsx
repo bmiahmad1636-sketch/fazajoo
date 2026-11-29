@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import { getUnreadCount, subscribeInboxChanged } from "../services/chatService";
 import "./MessageBadge.css";
@@ -41,7 +41,7 @@ function MessageBadge({ onNavigate, isApprovedAgent = false }) {
   const label = isApprovedAgent ? "گفتگوهای کاری" : "گفتگوهای من";
 
   return (
-    <Link
+    <NavLink
       to={destination}
       className="message-badge"
       onClick={onNavigate}
@@ -59,7 +59,7 @@ function MessageBadge({ onNavigate, isApprovedAgent = false }) {
           {unreadCount > 99 ? "+۹۹" : unreadCount.toLocaleString("fa-IR")}
         </span>
       )}
-    </Link>
+    </NavLink>
   );
 }
 export default MessageBadge;

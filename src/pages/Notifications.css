@@ -94,3 +94,19 @@
 
 .fz-notice-center__toolbar{flex-wrap:wrap}
 .fz-notice-center__tools{flex-shrink:1;min-width:0}
+
+/* AC02 — same personal-workspace shell; notification behavior is unchanged. */
+.fz-notice-center {width:100%;max-width:none;margin:0;min-height:calc(100vh - 76px);padding-bottom:32px;background:linear-gradient(180deg,#edf3ed,#f8faf7 72%,#fbfaf7)}
+.fz-notice-center .fz-notice-center__heading {margin:0;min-height:112px;padding:20px max(24px,calc((100% - 1240px)/2)) 24px;gap:12px;border:0;background:radial-gradient(ellipse at 8% 110%,#315b4b80,transparent 55%),linear-gradient(118deg,#183f32,#0e2e26 72%,#102d26)}
+.fz-notice-center .fz-notice-center__heading h1 {color:#fffaf2;font-size:clamp(23px,2.5vw,34px);line-height:1.4;margin:3px 0 0}
+.fz-notice-center .fz-notice-center__heading p {color:#d3e6dc}
+.fz-notice-center .fz-notice-center__heading .fz-notice-center__kicker {color:#f3c69f}
+.fz-notice-center .fz-notice-center__back {background:#f7f5ed;color:#173e34;border-color:#f7f5ed;min-height:44px}
+.fz-notice-center .fz-notice-center__back:hover {background:#e3eee5;border-color:#e3eee5}
+.fz-notice-center .fz-notice-center__workspace {width:min(calc(100% - 48px),1240px);margin:18px auto 0;gap:16px}
+.fz-notice-center .fz-notice-center__summary {background:#fff;border:1px solid var(--nt-line);color:var(--nt-ink);border-radius:16px}
+.fz-notice-center .fz-notice-center__summary strong {color:var(--nt-ink)}
+.fz-notice-center .fz-notice-center__summary div span,.fz-notice-center .fz-notice-center__summary p {color:var(--nt-muted)}
+.fz-notice-center .fz-notice-center__summary-icon {background:#e2eee2;color:#235b43}
+@media(max-width:900px){.fz-notice-center .fz-notice-center__heading {padding:16px 14px;min-height:92px}.fz-notice-center .fz-notice-center__workspace {width:calc(100% - 28px);margin-top:12px;gap:12px}}
+@media(max-width:560px){.fz-notice-center .fz-notice-center__heading {padding:14px 10px;flex-wrap:wrap}.fz-notice-center .fz-notice-center__heading h1 {font-size:23px}.fz-notice-center .fz-notice-center__workspace {width:calc(100% - 20px)}}

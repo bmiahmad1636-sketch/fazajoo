@@ -259,7 +259,7 @@ function Header({
               />
 
 
-              <Link
+              <NavLink
                 to="/account"
                 className="fazajoo-header__user"
                 title="حساب و امنیت"
@@ -286,7 +286,7 @@ function Header({
 
                 </div>
 
-              </Link>
+              </NavLink>
 
 
               {isAdmin && (

@@ -260,6 +260,17 @@
   }
 }
 
+/* AC02 — active-route indicator for public account tools, without geometry changes. */
+.fazajoo-header .fazajoo-header__account :is(.message-badge,.fazajoo-header__user,.fazajoo-header__smart-bell)[aria-current="page"] {
+  position:relative;background:var(--hd-soft);color:var(--hd-ink);
+}
+.fazajoo-header .fazajoo-header__account :is(.message-badge,.fazajoo-header__user,.fazajoo-header__smart-bell)[aria-current="page"]::before {
+  content:"";position:absolute;bottom:3px;left:calc(50% - 9px);width:18px;height:2px;border-radius:2px;background:#d66a29;pointer-events:none;
+}
+@media(max-width:1150px){
+  .fazajoo-header .fazajoo-header__account :is(.message-badge,.fazajoo-header__user,.fazajoo-header__smart-bell)[aria-current="page"]::before {left:auto;right:0;top:12px;bottom:12px;height:auto;width:2px}
+}
+
 /* CMS02 — compact administrator identity bar; no public navigation overrides. */
 .fazajoo-admin-header { background:#fbfcfa; }
 .fazajoo-admin-header__inner { width:min(1320px,calc(100% - 36px)); min-height:66px; margin-inline:auto; display:flex; align-items:center; justify-content:space-between; gap:12px; padding-block:6px; }
