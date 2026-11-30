@@ -1,5 +1,6 @@
 const { randomUUID } = require("crypto");
 const { pool } = require("../db/pool");
+const { assertEligibleNetworkPair } = require("./networkMatchME04.cjs");
 
 let schemaReady = false;
 
@@ -42,12 +43,12 @@ async function ensureNetworkOpportunitySchema() {
   schemaReady = true;
 }
 
-async function assertApprovedAgent(client, userId) {
+async function assertApprovedAgent(client, userId, lock = false) {
   const result = await client.query(
     `SELECT id, account_type, agency_status, is_active
      FROM users
      WHERE id=$1
-     LIMIT 1`,
+     LIMIT 1 ${lock ? "FOR SHARE" : ""}`,
     [userId]
   );
 
@@ -93,6 +94,7 @@ async function getNetworkQuota(userId) {
 
     const row = quota.rows[0];
     return {
+      matchingVersion: "ME04",
       freeRemaining: Number(row.free_remaining || 0),
       paidRemaining: Number(row.paid_remaining || 0),
       totalRemaining: Number(row.free_remaining || 0) + Number(row.paid_remaining || 0),
@@ -113,20 +115,19 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
 
   try {
     await client.query("BEGIN");
-    await assertApprovedAgent(client, userId);
+    await assertApprovedAgent(client, userId, true);
     await ensureCreditRow(client, userId);
 
     const spaces = await client.query(
       `SELECT s.id, s.listing_type, s.status, s.owner_id, s.agency_network_consent,
-              EXISTS (
-                SELECT 1 FROM users u
-                WHERE u.id = s.owner_id
-                  AND u.is_active = TRUE
-                  AND u.account_type = 'agent'
-                  AND u.agency_status = 'approved'
-              ) AS owner_is_approved_agent
-       FROM spaces s
-       WHERE s.id = ANY($1::uuid[])`,
+              s.category, s.city, s.area, s.price, s.price_type, s.description,
+              s.space_attributes, s.residential_details, s.villa_details,
+              s.garden_details, s.shop_details, s.legal_hold,
+              u.is_active AS owner_active,
+              (u.is_active AND u.account_type = 'agent' AND u.agency_status = 'approved') AS owner_is_approved_agent
+       FROM spaces s JOIN users u ON u.id=s.owner_id
+       WHERE s.id = ANY($1::uuid[])
+       ORDER BY s.id FOR SHARE OF s, u`,
       [[requestSpaceId, offerSpaceId]]
     );
 
@@ -176,6 +177,8 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
       return { alreadyUnlocked: true, creditSource: existing.rows[0].credit_source };
     }
 
+    await assertEligibleNetworkPair(requestSpace, offerSpace, userId);
+
     await client.query(
       `INSERT INTO agency_network_opportunities
         (request_space_id, offer_space_id, unlock_count)
@@ -191,6 +194,17 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
        FOR UPDATE`,
       [requestSpaceId, offerSpaceId]
     );
+
+    // Serialize duplicate requests for this pair, including requests from the same agent.
+    const repeated = await client.query(
+      `SELECT credit_source FROM agency_network_unlocks
+       WHERE agent_user_id=$1 AND request_space_id=$2 AND offer_space_id=$3 LIMIT 1`,
+      [userId, requestSpaceId, offerSpaceId]
+    );
+    if (repeated.rowCount) {
+      await client.query("COMMIT");
+      return { alreadyUnlocked: true, creditSource: repeated.rows[0].credit_source };
+    }
 
     if (Number(opportunity.rows[0]?.unlock_count || 0) >= 3) {
       const error = new Error("ظرفیت این فرصت تکمیل شده است.");

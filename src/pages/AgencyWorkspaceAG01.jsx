@@ -20,8 +20,9 @@ export function AgencySpace({item,label,kind,canOpen,area,budget}) {
   const areaText = area ?? (Number(item.area)>0 ? `${agencyNumber(item.area)} مترمربع` : "");
   return <div className={`ag01-space ag01-space--${kind}`}><small>{label}</small><h3>{item.title || getCategoryLabel(item)}</h3><div className="ag01-space-meta"><span>{item.city || "شهر ثبت نشده"}</span>{areaText && <span>{areaText}</span>}</div>{budget && <p className="ag01-budget">{budget}</p>}{canOpen ? <Link to={`/parking/${item.id}`}>مشاهده جزئیات ←</Link> : <span className="ag01-locked">جزئیات پس از دریافت فرصت</span>}</div>;
 }
-export function AgencyScore({score,eligible}) {
-  return <div className="ag01-score" data-weak={eligible===false}><b>{agencyNumber(score)}٪</b><span>{eligible===false ? "تطبیق محدود" : "تطبیق"}</span></div>;
+export function AgencyScore({score,status}) {
+  const confirmed = status === "compatible" && Number.isFinite(score);
+  return <div className="ag01-score" data-weak={!confirmed}>{confirmed ? <><b>{agencyNumber(score)} از ۱۰۰</b><span>شاخص رتبه</span></> : <span>نیازمند بررسی</span>}</div>;
 }
-export function AgencyReasons({reasons=[]}) {return <div className="ag01-reasons">{reasons.length ? reasons.map((reason,index)=><span key={`${index}-${reason}`}>✓ {reason}</span>) : <span>دلیل تطبیق کافی ثبت نشده</span>}</div>;}
+export function AgencyReasons({reasons=[],issues=[]}) {return <div className="ag01-reasons">{reasons.map((reason,index)=><span key={`${index}-${reason}`}>✓ {reason}</span>)}{issues.map((issue,index)=><span className="ag01-review-reason" key={`review-${index}-${issue}`}>بررسی: {issue}</span>)}{!reasons.length && !issues.length && <span>دلیل تطبیق کافی ثبت نشده</span>}</div>;}
 export function AgencyPager({data,onPage}) {return data.pages>1 ? <nav className="ag01-pager" aria-label="صفحه‌بندی نتایج"><button type="button" disabled={data.page<=1} onClick={()=>onPage(data.page-1)}>قبلی</button><span aria-live="polite">صفحه {agencyNumber(data.page)} از {agencyNumber(data.pages)}</span><button type="button" disabled={data.page>=data.pages} onClick={()=>onPage(data.page+1)}>بعدی</button></nav> : null;}
