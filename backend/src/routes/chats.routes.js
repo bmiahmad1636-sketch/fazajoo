@@ -2,6 +2,7 @@ const express = require("express");
 const { requireAuth } = require("../middleware/auth.middleware");
 const {
   sendMessageRateLimit,
+  agencyStartRateLimit,
 } = require("../middleware/chatRateLimit.middleware");
 const controller = require("../controllers/chats.controller");
 
@@ -12,7 +13,7 @@ router.use(requireAuth);
 router.get("/", controller.list);
 router.get("/unread-count", controller.unreadCount);
 router.get("/:id/legal-status", controller.legalStatus);
-router.post("/", controller.createOrGet);
+router.post("/", agencyStartRateLimit, controller.createOrGet);
 router.get("/:id", controller.getOne);
 router.get("/:id/messages", controller.messages);
 router.post(

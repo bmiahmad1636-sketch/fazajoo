@@ -1,8 +1,29 @@
 const crypto = require("crypto");
-const { query } = require("../db/pool");
-const { getBlockStatus } = require("../services/trustSafety.service");
+const { query, pool } = require("../db/pool");
+const { withAgencyContactTransaction } = require("../services/agencyContactME04B.cjs");
+const { admitNewContact, isSpaceId } = require("../services/chatAdmission.cjs");
+const { ensureTrustSafetySchema, getBlockStatus } = require("../services/trustSafety.service");
 
 const { getPolicy, ACTIVITY_JOIN, ARCHIVE_JOIN, ARCHIVED_SQL, SET_ARCHIVE_SQL } = require("../services/chatLifecycleCM03.service");
+
+async function assertPairMayCommunicate(senderId, otherId, run) {
+  const block = await getBlockStatus(senderId, otherId, run);
+  if (!block.blocked) return;
+  let code = "USER_BLOCKED_BY_OTHER";
+  let message = "این کاربر ارتباط با شما را مسدود کرده است.";
+  if (block.blockedByModeration) {
+    code = "MODERATION_PAIR_BLOCKED";
+    message = "ارتباط بین شما و این کاربر به تصمیم مدیریت فضاجو محدود شده است.";
+  } else if (block.blockedByMe) {
+    code = "USER_BLOCKED_BY_ME";
+    message = "شما این کاربر را مسدود کرده‌اید.";
+  }
+  throw Object.assign(new Error(message), { status: 403, code });
+}
+
+function isAdmissionError(error) {
+  return ["USER_BLOCKED_BY_ME","USER_BLOCKED_BY_OTHER","MODERATION_PAIR_BLOCKED","AGENCY_CONTACT_DENIED"].includes(error.code) || error.code?.startsWith("CONTACT_");
+}
 
 let chatSchemaPromise = null;
 
@@ -51,6 +72,7 @@ function ensureChatSchema() {
             SELECT 1
             FROM pg_constraint
             WHERE conname = 'chats_space_requester_type_unique'
+              AND conrelid = 'chats'::regclass
           ) THEN
             ALTER TABLE chats
             ADD CONSTRAINT chats_space_requester_type_unique
@@ -149,6 +171,7 @@ const CHAT_SELECT = (withArchive = false) => `
 `;
 
 async function getChatRow(chatId, userId) {
+  if (!isSpaceId(chatId)) return null;
   await ensureChatSchema();
 
   const result = await query(
@@ -288,24 +311,11 @@ async function createOrGet(req, res) {
   try {
     await ensureChatSchema();
 
-    const spaceId = String(req.body?.spaceId || "").trim();
-    const chatType = normalizeChatType(req.body?.chatType);
+    const spaceId = typeof req.body?.spaceId === "string" ? req.body.spaceId.trim() : "";
+    const requestedType = normalizeChatType(req.body?.chatType);
 
-    if (!spaceId) {
-      return res.status(400).json({ ok: false, message: "شناسه آگهی لازم است." });
-    }
-
-    if (
-      chatType === "agency" &&
-      !(
-        req.user.account_type === "agent" &&
-        req.user.agency_status === "approved"
-      )
-    ) {
-      return res.status(403).json({
-        ok: false,
-        message: "فقط مشاور تأییدشده می‌تواند گفتگوی کاری ایجاد کند.",
-      });
+    if (!isSpaceId(spaceId)) {
+      return res.status(400).json({ ok: false, message: "شناسه معتبر آگهی لازم است." });
     }
 
     const spaceResult = await query(
@@ -326,47 +336,41 @@ async function createOrGet(req, res) {
       });
     }
 
-    const blockStatus = await getBlockStatus(req.user.id, space.owner_id);
-    if (blockStatus.blockedByModeration) {
-      return res.status(403).json({
-        ok: false,
-        code: "MODERATION_PAIR_BLOCKED",
-        message: "ارتباط بین شما و این کاربر به تصمیم مدیریت فضاجو محدود شده است. در حال حاضر امکان شروع یا ادامه گفتگو با این کاربر وجود ندارد.",
+    await ensureTrustSafetySchema();
+    const chatId = await withAgencyContactTransaction(pool, async run => {
+      const { chatType, existingChatId } = await admitNewContact({
+        requesterId: req.user.id, spaceId: space.id, expectedOwnerId: space.owner_id,
+        requestedType, reuseHistory: true, query: run,
       });
-    }
-    if (blockStatus.blockedByMe) {
-      return res.status(403).json({
-        ok: false,
-        code: "USER_BLOCKED_BY_ME",
-        message: "شما این کاربر را مسدود کرده‌اید. برای شروع گفتگو ابتدا مسدودسازی را بردارید.",
-      });
-    }
-    if (blockStatus.blockedMe) {
-      return res.status(403).json({
-        ok: false,
-        code: "USER_BLOCKED_BY_OTHER",
-        message: "این کاربر ارتباط با شما را مسدود کرده است. در حال حاضر امکان شروع گفتگو وجود ندارد.",
-      });
-    }
+      if (chatType === "agency" && req.workRateLimitSkipped) {
+        throw Object.assign(new Error("وضعیت آگهی یا حساب تغییر کرده است. دوباره تلاش کنید."), { status: 409, code: "CONTACT_CHANGED" });
+      }
+      await assertPairMayCommunicate(req.user.id, space.owner_id, run);
+      if (existingChatId) return existingChatId;
+      const values = [space.id, req.user.id, chatType];
+      const { rows: [inserted] } = await run(
+        `INSERT INTO chats (id, space_id, requester_id, chat_type, owner_id)
+         VALUES ($4, $1, $2, $3, $5)
+         ON CONFLICT (space_id, requester_id, chat_type) DO NOTHING RETURNING id`,
+        [...values, crypto.randomUUID(), space.owner_id]
+      );
+      if (inserted) return inserted.id;
+      const { rows: [existing] } = await run(
+        `SELECT id FROM chats WHERE space_id=$1 AND requester_id=$2 AND chat_type=$3 AND owner_id=$4`,
+        [...values, space.owner_id]
+      );
+      if (!existing) throw new Error("Chat conflict could not be resolved");
+      return existing.id;
+    });
 
-    const id = crypto.randomUUID();
-
-    const result = await query(
-      `INSERT INTO chats (id, space_id, owner_id, requester_id, chat_type)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (space_id, requester_id, chat_type)
-       DO UPDATE SET updated_at = chats.updated_at
-       RETURNING id`,
-      [id, space.id, space.owner_id, req.user.id, chatType]
-    );
-
-    const row = await getChatRow(result.rows[0].id, req.user.id);
+    const row = await getChatRow(chatId, req.user.id);
 
     return res.status(201).json({
       ok: true,
       chat: mapChat(row, req.user.id),
     });
   } catch (error) {
+    if (isAdmissionError(error)) return res.status(error.status).json({ok:false,code:error.code,message:error.message});
     console.error("Prepare chat error:", error);
     return res.status(500).json({ ok: false, message: "آماده‌سازی گفتگو انجام نشد." });
   }
@@ -416,10 +420,6 @@ async function send(req, res) {
     const chat = await getChatRow(req.params.id, req.user.id);
     if (!chat) return res.status(404).json({ ok: false, message: "گفتگو پیدا نشد." });
 
-    const globalMode=(await query(`SELECT global_chat_mode FROM legal_system_settings WHERE id=1`)).rows[0]?.global_chat_mode || 'active';
-    if (globalMode !== 'active') {
-      return res.status(423).json({ ok: false, message: 'ارسال پیام در فضاجو به دستور مقام قضایی موقتاً غیرفعال است.' });
-    }
     if ((chat.legal_mode || 'active') !== 'active') {
       return res.status(423).json({ ok: false, message: 'ارسال پیام در این گفتگو به دستور مقام قضایی غیرفعال است.' });
     }
@@ -428,37 +428,50 @@ async function send(req, res) {
     }
 
     const otherUserId = chat.owner_id === req.user.id ? chat.requester_id : chat.owner_id;
-    const blockStatus = await getBlockStatus(req.user.id, otherUserId);
-    if (blockStatus.blockedByModeration) {
-      return res.status(403).json({
-        ok: false,
-        code: "MODERATION_PAIR_BLOCKED",
-        message: "ارتباط بین شما و این کاربر به تصمیم مدیریت فضاجو محدود شده است. در حال حاضر امکان شروع یا ادامه گفتگو با این کاربر وجود ندارد.",
-      });
-    }
-    if (blockStatus.blockedByMe) {
-      return res.status(403).json({
-        ok: false,
-        code: "USER_BLOCKED_BY_ME",
-        message: "شما این کاربر را مسدود کرده‌اید. برای ادامه گفتگو ابتدا مسدودسازی را بردارید.",
-      });
-    }
-    if (blockStatus.blockedMe) {
-      return res.status(403).json({
-        ok: false,
-        code: "USER_BLOCKED_BY_OTHER",
-        message: "این کاربر ارتباط با شما را مسدود کرده است. در حال حاضر امکان ادامه گفتگو وجود ندارد.",
-      });
-    }
+    await ensureTrustSafetySchema();
 
     const id = crypto.randomUUID();
-    const result = await query(
+    const insertMessage = (run) => run(
       `INSERT INTO messages (id, chat_id, sender_id, text)
        VALUES ($1, $2, $3, $4)
        RETURNING id, chat_id, sender_id, text, created_at, read_at`,
       [id, req.params.id, req.user.id, text]
     );
-    await query(`UPDATE chats SET updated_at = NOW() WHERE id = $1`, [req.params.id]);
+    const result = await withAgencyContactTransaction(pool, async run => {
+      await run("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ['chat-message:' + chat.id]);
+      const { rows: [current] } = await run(
+        `SELECT space_id, owner_id, requester_id, chat_type
+         FROM chats WHERE id=$1 AND (owner_id=$2 OR requester_id=$2)`,
+        [chat.id, req.user.id]
+      );
+      if (!current) throw Object.assign(new Error("گفتگو پیدا نشد."), { status: 404, code: "CONTACT_NOT_FOUND" });
+      const { rows } = await run(`SELECT 1 FROM messages WHERE chat_id=$1 LIMIT 1`, [chat.id]);
+      if (!rows.length) {
+        await admitNewContact({
+          requesterId: current.requester_id, spaceId: current.space_id,
+          expectedOwnerId: current.owner_id, requestedType: current.chat_type, query: run,
+        });
+      }
+      const { rows: [locked] } = await run(
+        `SELECT legal_mode, moderation_mode FROM chats
+         WHERE id=$1 AND owner_id=$2 AND requester_id=$3 FOR UPDATE`,
+        [chat.id, current.owner_id, current.requester_id]
+      );
+      if (!locked) throw Object.assign(new Error("گفتگو پیدا نشد."), { status: 404, code: "CONTACT_NOT_FOUND" });
+      if ((locked.legal_mode || "active") !== "active" || (locked.moderation_mode || "active") !== "active") {
+        throw Object.assign(new Error("ارسال پیام در این گفتگو محدود شده است."), { status: 423, code: "CONTACT_RESTRICTED" });
+      }
+      const { rows: [settings] } = await run("SELECT global_chat_mode FROM legal_system_settings WHERE id=1 FOR SHARE");
+      if (settings?.global_chat_mode !== "active") {
+        throw Object.assign(new Error("ارسال پیام در فضاجو به دستور مقام قضایی موقتاً غیرفعال است."), {status:423, code:"CONTACT_RESTRICTED"});
+      }
+      const { rows: [sender] } = await run("SELECT is_active FROM users WHERE id=$1 FOR SHARE", [req.user.id]);
+      if (!sender?.is_active) throw Object.assign(new Error("حساب کاربری فعال نیست."), {status:403, code:"CONTACT_DENIED"});
+      await assertPairMayCommunicate(req.user.id, otherUserId, run);
+      const message = await insertMessage(run);
+      await run(`UPDATE chats SET updated_at=NOW() WHERE id=$1`, [chat.id]);
+      return message;
+    });
 
     const row = result.rows[0];
     const message = {
@@ -482,6 +495,7 @@ async function send(req, res) {
 
     return res.status(201).json({ ok: true, message });
   } catch (error) {
+    if (isAdmissionError(error)) return res.status(error.status).json({ok:false,code:error.code,message:error.message});
     console.error("Send message error:", error);
     return res.status(500).json({ ok: false, message: "ارسال پیام انجام نشد." });
   }

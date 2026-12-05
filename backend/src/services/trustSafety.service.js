@@ -225,16 +225,16 @@ async function listMyBlockedUsers(blockerId) {
   });
 }
 
-async function getBlockStatus(currentUserId, otherUserId) {
+async function getBlockStatus(currentUserId, otherUserId, run = query) {
   await ensureTrustSafetySchema();
   const [a, b] = orderedPair(currentUserId, otherUserId);
-  const r = await query(
+  const r = await run(
     `SELECT blocker_id,blocked_id FROM user_blocks
      WHERE (blocker_id=$1 AND blocked_id=$2)
         OR (blocker_id=$2 AND blocked_id=$1)`,
     [currentUserId, otherUserId]
   );
-  const moderation = await query(
+  const moderation = await run(
     `SELECT 1 FROM moderation_pair_blocks WHERE user_a=$1 AND user_b=$2 LIMIT 1`,
     [a, b]
   );

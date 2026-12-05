@@ -1,4 +1,6 @@
 const rateLimit = require("express-rate-limit");
+const { query } = require("../db/pool");
+const { isSpaceId, isWorkContact } = require("../services/chatAdmission.cjs");
 
 const sendMessageRateLimit = rateLimit({
   windowMs: 60 * 1000,
@@ -21,6 +23,23 @@ const sendMessageRateLimit = rateLimit({
   },
 });
 
+// Scoped to work-chat creation; normal personal conversations are unchanged.
+const agencyStartRateLimit = rateLimit({
+  windowMs: 60 * 1000, limit: 12, standardHeaders: "draft-7", legacyHeaders: false,
+  skip: async req => {
+    if (isWorkContact(req.user, undefined, req.body?.chatType)) return false;
+    const spaceId = typeof req.body?.spaceId === "string" ? req.body.spaceId.trim() : "";
+    req.workRateLimitSkipped = true;
+    if (req.user.account_type === "agent" && isSpaceId(spaceId)) {
+      const { rows: [space] } = await query("SELECT listing_type FROM spaces WHERE id=$1", [spaceId]);
+      req.workRateLimitSkipped = !isWorkContact(req.user, space?.listing_type, req.body?.chatType);
+    }
+    return req.workRateLimitSkipped;
+  },
+  keyGenerator: req => String(req.user.id),
+  handler: (_req,res) => res.status(429).json({ok:false,code:"AGENCY_START_RATE_LIMITED",message:"تعداد تلاش‌های شروع گفتگوی کاری زیاد است. یک دقیقه دیگر تلاش کنید."}),
+});
 module.exports = {
+  agencyStartRateLimit,
   sendMessageRateLimit,
 };

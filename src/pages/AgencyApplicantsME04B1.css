@@ -1,0 +1,7 @@
+/* ME04B1: compact applicant-only rows; leave dashboard pairs unchanged. */
+.ag01 .ag01-me04b-compact{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px, .34fr);gap:10px;padding:8px 12px;align-items:center}
+.ag01 .ag01-me04b-compact .ag01-space{border:0;background:transparent;padding:2px 0;gap:2px}
+.ag01 .ag01-me04b-action{display:grid;gap:3px;align-content:center;justify-items:start;border-inline-start:1px solid var(--ag-line);padding-inline-start:12px;color:var(--ag-ink)}
+.ag01 .ag01-me04b-action p,.ag01 .ag01-me04b-status{font-size:.73rem;color:var(--ag-muted)}
+.ag01 .ag01-me04b-action .ag01-secondary{min-height:34px;padding:5px 10px;margin-top:3px}
+@media(max-width:620px){.ag01 .ag01-me04b-compact{grid-template-columns:minmax(0,1fr);padding:8px;gap:5px}.ag01 .ag01-me04b-action{border-inline-start:0;border-top:1px solid var(--ag-line);padding:6px 0 0;grid-template-columns:minmax(0,1fr) auto;align-items:center}.ag01 .ag01-me04b-action p{grid-column:1}.ag01 .ag01-me04b-action .ag01-secondary{grid-column:2;grid-row:1/3}}

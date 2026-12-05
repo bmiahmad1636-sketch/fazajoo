@@ -63,15 +63,21 @@ function Chat({ parkings = [] }) {
         setError("");
         let nextChat;
 
-        if (requestedConversationId) nextChat = await getChat(requestedConversationId);
+        if (requestedConversationId) {
+          nextChat = await getChat(requestedConversationId);
+          if (String(nextChat.parkingId).toLowerCase() !== parkingId.toLowerCase()) {
+            throw new Error("این گفتگو به آگهی انتخاب‌شده تعلق ندارد.");
+          }
+        }
         else {
           if (!parking) throw new Error("آگهی پیدا نشد.");
           if (isOwner) throw new Error("برای پاسخ به متقاضی، گفتگو را از بخش «گفتگوهای من» باز کنید.");
           nextChat = await createOrGetChat(parkingId, requestedChatType);
+          if (!active) return;
           setSearchParams(
             {
               conversationId: nextChat.id,
-              ...(requestedChatType === "agency" ? { chatType: "agency" } : {}),
+              ...(nextChat.chatType === "agency" ? { chatType: "agency" } : {}),
             },
             { replace: true }
           );
@@ -84,7 +90,11 @@ function Chat({ parkings = [] }) {
         setMessages(loaded);
         await markChatRead(nextChat.id).catch(() => {});
       } catch (e) {
-        if (active) setError(e.message || "آماده‌سازی گفتگو انجام نشد.");
+        if (active) {
+          setChat(null);
+          setMessages([]);
+          setError(e.message || "آماده‌سازی گفتگو انجام نشد.");
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -201,6 +211,8 @@ function Chat({ parkings = [] }) {
     event.preventDefault();
     const text = messageText.trim();
     if (!text || !chat?.id || sending || chatBlocked) return;
+    if (String(chat.parkingId).toLowerCase() !== parkingId.toLowerCase() ||
+        chat.id !== requestedConversationId.toLowerCase()) return;
 
     setSending(true);
     setSendError("");
@@ -342,7 +354,7 @@ function Chat({ parkings = [] }) {
         <section className="chat-content">
           <div className="container">
             <div className="chat-state-card">
-              <div className="chat-box__error">{error}</div>
+              <div className="chat-box__error" role="alert">{error}</div>
               <Link className="chat-state-card__button" to={chatHomePath}>رفتن به گفتگوهای من</Link>
             </div>
           </div>

@@ -9,6 +9,7 @@ import { scoreAgencyPair, compareAgencyCandidates } from "../utils/agencyMatchME
 import { AgencyShell, AgencyPager, AgencySpace, AgencyScore, AgencyReasons, agencyPage } from "./AgencyWorkspaceAG01.jsx";
 import { agencyRequestSummary } from "../utils/agencyRequestSummaryAG01.js";
 import "./AgencyWorkspaceAG01.css";
+import "./AgencyApplicantsME04B1.css";
 
 function AgencyApplicants({
   parkings = [],
@@ -41,7 +42,9 @@ function AgencyApplicants({
       (item) =>
         item.listingType === "wanted" &&
         item.status === "active" &&
-        item.ownerId !== currentUser?.uid
+        item.ownerId !== currentUser?.uid &&
+        item.agencyNetworkConsent === true &&
+        item.ownerIsApprovedAgent === false
     );
 
     return requests
@@ -133,10 +136,11 @@ function AgencyApplicants({
   };
 
   const visible = agencyPage(filteredApplicants, page);
-  return <AgencyShell active="applicants" title="متقاضیان فضا" subtitle="درخواست‌ها را با بهترین فایل فعال خود مقایسه کنید."
+  return <AgencyShell active="applicants" title="متقاضیان فضا" subtitle="متقاضیان مایل به همکاری با مشاوران؛ فایل مناسب خود را پیدا کنید."
     stats={[["درخواست‌ها",applicants.length],["فایل‌های فعال من",myOffers.length],["تطبیق مناسب",matchedCount]]}>
     <section className="ag01-panel">
       <header className="ag01-section-head"><div><h2>جستجوی متقاضیان</h2><p>فیلتر شهر، نوع فضا و حداقل شاخص رتبه</p></div><span>{filteredApplicants.length.toLocaleString("fa-IR")} نتیجه</span></header>
+      <p className="ag01-note">فقط درخواست‌های کاربران عادی دارای رضایت نمایش داده می‌شوند. شروع گفتگوی کاری از این صفحه نیازمند فایل سازگار دفتر شماست؛ دریافت فرصت شبکه از مسیر اختصاصی آن انجام می‌شود.</p>
       <div className="ag01-filters">
         <label>شهر<select value={selectedCity} onChange={e=>{setSelectedCity(e.target.value);setPage(1);}}><option value="">همه شهرها</option>{cities.map(city=><option key={city} value={city}>{city}</option>)}</select></label>
         <label>نوع فضا<select value={selectedCategory} onChange={e=>{setSelectedCategory(e.target.value);setPage(1);}}><option value="">همه فضاها</option>{categories.map(category=><option key={category.value} value={category.value}>{category.label}</option>)}</select></label>
@@ -148,8 +152,13 @@ function AgencyApplicants({
         const { area, budget } = summary;
         return <article className="ag01-pair" key={request.id}>
           <div className="ag01-pair-head"><span>{getCategoryLabel(request)} · {request.city || "شهر ثبت نشده"}</span>{bestMatch && <AgencyScore score={bestMatch.rankIndex} status={bestMatch.status}/>}</div>
-          <div className="ag01-compare"><AgencySpace item={request} kind="wanted" label="درخواست متقاضی" canOpen area={area} budget={budget}/><span className="ag01-connector" aria-hidden="true">↔</span>{bestMatch ? <AgencySpace item={bestMatch.offer} kind="offer" label={eligible ? "بهترین فایل پیشنهادی شما" : "فایل نیازمند بررسی"} canOpen/> : <div className="ag01-space ag01-space--offer"><small>فایل‌های شما</small><strong>فایل سازگار یا قابل بررسی پیدا نشد</strong><Link to="/add-parking">ثبت فایل جدید ←</Link></div>}</div>
-          <div className="ag01-pair-foot"><AgencyReasons reasons={bestMatch?.reasons || []} issues={bestMatch?.issues || []}/><Link className="ag01-primary" to={`/chat/${request.id}?chatType=agency`}>شروع گفتگوی کاری</Link></div>
+          {bestMatch ? <>
+            <div className="ag01-compare"><AgencySpace item={request} kind="wanted" label="درخواست متقاضی" canOpen area={area} budget={budget}/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={bestMatch.offer} kind="offer" label={eligible ? "بهترین فایل پیشنهادی شما" : "فایل نیازمند بررسی"} canOpen/></div>
+            <div className="ag01-pair-foot"><AgencyReasons reasons={bestMatch.reasons} issues={bestMatch.issues}/>{eligible ? <Link className="ag01-primary" to={`/chat/${request.id}?chatType=agency`}>شروع گفتگوی کاری</Link> : <span className="ag01-me04b-status">ابتدا شرایط فایل را تکمیل و بررسی کنید.</span>}</div>
+          </> : <div className="ag01-me04b-compact">
+            <AgencySpace item={request} kind="wanted" label="درخواست متقاضی" canOpen area={area} budget={budget}/>
+            <div className="ag01-me04b-action"><strong>در انتظار فایل مناسب</strong><p>در دفتر شما فایل سازگار پیدا نشد.</p><Link className="ag01-secondary" to="/add-parking">ثبت فایل جدید</Link></div>
+          </div>}
           {summary?.description && <details className="ag01-alternatives"><summary>توضیحات درخواست</summary><p>{summary.description}</p></details>}
         </article>;
       })}</div> : <div className="ag01-empty"><span aria-hidden="true">⌕</span><h3>متقاضی مطابق این فیلتر پیدا نشد</h3><p>فیلترها را تغییر دهید یا همه متقاضیان را ببینید.</p><button className="ag01-secondary" type="button" onClick={clearFilters}>نمایش همه متقاضیان</button></div>}
