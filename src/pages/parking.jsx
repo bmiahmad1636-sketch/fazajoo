@@ -26,12 +26,12 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
   const [
     selectedCity,
     setSelectedCity,
-  ] = useState("");
+  ] = useState(() => searchParams.get("city") || "");
 
   const [
     selectedListingType,
     setSelectedListingType,
-  ] = useState(initialListingType);
+  ] = useState(() => initialListingType || (["offer", "wanted"].includes(searchParams.get("listingType")) ? searchParams.get("listingType") : ""));
 
   const [
     selectedCategory,

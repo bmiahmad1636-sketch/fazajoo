@@ -198,6 +198,7 @@ CREATE INDEX IF NOT EXISTS idx_smart_notifications_user_read
 ON smart_search_notifications(user_id, is_read, created_at DESC);
 
 -- Legal / judicial response infrastructure
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS intro_pending BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS legal_mode VARCHAR(20) NOT NULL DEFAULT 'active';
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS legal_hold BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE spaces ADD COLUMN IF NOT EXISTS legal_hold BOOLEAN NOT NULL DEFAULT FALSE;

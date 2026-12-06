@@ -3,6 +3,7 @@ const { requireAuth } = require("../middleware/auth.middleware");
 const {
   sendMessageRateLimit,
   agencyStartRateLimit,
+  contactPreviewRateLimit,
 } = require("../middleware/chatRateLimit.middleware");
 const controller = require("../controllers/chats.controller");
 
@@ -12,6 +13,7 @@ router.use(requireAuth);
 
 router.get("/", controller.list);
 router.get("/unread-count", controller.unreadCount);
+router.get("/admission/:spaceId", contactPreviewRateLimit, controller.contactPreview);
 router.get("/:id/legal-status", controller.legalStatus);
 router.post("/", agencyStartRateLimit, controller.createOrGet);
 router.get("/:id", controller.getOne);

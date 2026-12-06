@@ -33,6 +33,7 @@ function Chat({ parkings = [] }) {
   const [deletingMessageId, setDeletingMessageId] = useState(null);
   const [sendError, setSendError] = useState("");
   const [chatBlocked, setChatBlocked] = useState(false);
+  const [introPending, setIntroPending] = useState(false);
   const [chatBlockMessage, setChatBlockMessage] = useState("");
   const [blockedByMe, setBlockedByMe] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
@@ -43,6 +44,7 @@ function Chat({ parkings = [] }) {
   );
   const userId = user?.backendId || user?.id || user?.uid || "";
   const isOwner = Boolean(parking?.ownerId && userId === parking.ownerId);
+  const awaitingReply = introPending && chat?.requesterId === userId;
 
   useEffect(() => subscribeToAuth(setUser), []);
 
@@ -85,6 +87,7 @@ function Chat({ parkings = [] }) {
 
         if (!active) return;
         setChat(nextChat);
+        setIntroPending(nextChat.introPending === true);
         const loaded = await getMessages(nextChat.id);
         if (!active) return;
         setMessages(loaded);
@@ -114,6 +117,7 @@ function Chat({ parkings = [] }) {
       try {
         const status = await getChatLegalStatus(chat.id);
         if (!active) return;
+        setIntroPending(status.introPending === true);
         setBlockedByMe(Boolean(status.blockedByMe));
 
         if (
@@ -159,6 +163,7 @@ function Chat({ parkings = [] }) {
 
     const cleanupChat = subscribeChat(chat.id, {
       onMessage: async (message) => {
+        if (typeof message.introPending === "boolean") setIntroPending(message.introPending);
         setMessages((current) =>
           current.some((item) => item.id === message.id) ? current : [...current, message]
         );
@@ -210,7 +215,7 @@ function Chat({ parkings = [] }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     const text = messageText.trim();
-    if (!text || !chat?.id || sending || chatBlocked) return;
+    if (!text || !chat?.id || sending || chatBlocked || awaitingReply) return;
     if (String(chat.parkingId).toLowerCase() !== parkingId.toLowerCase() ||
         chat.id !== requestedConversationId.toLowerCase()) return;
 
@@ -218,12 +223,14 @@ function Chat({ parkings = [] }) {
     setSendError("");
     try {
       const message = await sendMessage(chat.id, text);
+      if (typeof message.introPending === "boolean") setIntroPending(message.introPending);
       setMessageText("");
       setMessages((current) =>
         current.some((item) => item.id === message.id) ? current : [...current, message]
       );
     } catch (e) {
       const message = e.message || "ارسال پیام انجام نشد.";
+      if (e.code === "CONTACT_AWAITING_REPLY") setIntroPending(true);
       if (/دستور مقام قضایی|دستور مدیریت حقوقی|مدیریت فضاجو|غیرفعال است|محدودیت گفتگو|مسدود کرده|امکان شروع یا ادامه گفتگو/.test(message)) {
         setChatBlocked(true);
         setChatBlockMessage(message);
@@ -438,7 +445,7 @@ function Chat({ parkings = [] }) {
                   <div className="chat-box__empty">
                     <span>💬</span>
                     <h2>شروع گفتگو</h2>
-                    <p>اولین پیام را برای این آگهی ارسال کنید.</p>
+                    <p>اولین پیام را برای این آگهی ارسال کنید. ادامه گفتگو پس از پاسخ طرف مقابل امکان‌پذیر است.</p>
                   </div>
                 ) : (
                   messages.map((message, index) => (
@@ -486,6 +493,7 @@ function Chat({ parkings = [] }) {
                 )}
               </div>
 
+              {awaitingReply && <div className="chat-send-error" role="status"><strong>پیام اولیه ارسال شد</strong><span>برای ادامه گفتگو منتظر پاسخ طرف مقابل باشید.</span></div>}
               <form className={`chat-form ${chatBlocked ? "chat-form--blocked" : ""}`} onSubmit={handleSubmit}>
                 <textarea
                   value={messageText}
@@ -495,15 +503,15 @@ function Chat({ parkings = [] }) {
                     setMessageText(e.target.value);
                     if (sendError) setSendError("");
                   }}
-                  placeholder={chatBlocked ? "ارسال پیام موقتاً غیرفعال است" : "پیام خود را بنویسید..."}
+                  placeholder={awaitingReply ? "در انتظار پاسخ طرف مقابل…" : chatBlocked ? "ارسال پیام موقتاً غیرفعال است" : "پیام خود را بنویسید..."}
                   maxLength={2000}
-                  disabled={chatBlocked}
+                  disabled={chatBlocked || awaitingReply}
                 />
                 {sendError && !chatBlocked ? <div className="chat-form__error" role="alert">{sendError}</div> : null}
                 <div className="chat-form__footer">
                   <span>{messageText.length.toLocaleString("fa-IR")} / ۲۰۰۰</span>
-                  <button type="submit" disabled={sending || !messageText.trim() || chatBlocked}>
-                    {sending ? "در حال ارسال..." : chatBlocked ? "ارسال موقتاً غیرفعال است" : "ارسال پیام"}
+                  <button type="submit" disabled={sending || !messageText.trim() || chatBlocked || awaitingReply}>
+                    {sending ? "در حال ارسال..." : awaitingReply ? "در انتظار پاسخ" : chatBlocked ? "ارسال موقتاً غیرفعال است" : "ارسال پیام"}
                   </button>
                 </div>
               </form>

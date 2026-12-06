@@ -74,8 +74,8 @@ test('applicant bank lists only consenting ordinary applicants, not peer agents'
 test('compact no-match card contains no chat link; review also cannot start',()=>{const s=source('src/pages/AgencyApplicants.jsx');assert.equal((s.match(/\?chatType=agency/g)||[]).length,1);assert.match(s,/eligible \? <Link className="ag01-primary"/);assert.match(s,/ag01-me04b-compact/);assert.match(s,/ثبت فایل جدید/);assert.match(source('src/pages/AgencyApplicantsME04B1.css'),/@media\(max-width:620px\)\{\.ag01 \.ag01-me04b-compact/);});
 test('create and first message share admission inside their transactions and preserve established discussions',()=>{
   const controller=source('backend/src/controllers/chats.controller.js');
-  assert.equal((controller.match(/await admitNewContact\(/g)||[]).length,2);
-  assert.equal((controller.match(/withAgencyContactTransaction\(pool/g)||[]).length,2);
+  assert.equal((controller.match(/await admitNewContact\(/g)||[]).length,3);
+  assert.equal((controller.match(/withAgencyContactTransaction\(pool/g)||[]).length,3);
   const create = controller.slice(controller.indexOf('async function createOrGet'), controller.indexOf('async function messages('));
   const send = controller.slice(controller.indexOf('async function send('), controller.indexOf('async function hideForMe'));
   assert.match(create,/withAgencyContactTransaction\(pool, async run => \{[\s\S]*?await admitNewContact\([\s\S]*?query: run[\s\S]*?await run\([\s\S]*?INSERT INTO chats/);

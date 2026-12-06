@@ -39,7 +39,14 @@ const agencyStartRateLimit = rateLimit({
   keyGenerator: req => String(req.user.id),
   handler: (_req,res) => res.status(429).json({ok:false,code:"AGENCY_START_RATE_LIMITED",message:"تعداد تلاش‌های شروع گفتگوی کاری زیاد است. یک دقیقه دیگر تلاش کنید."}),
 });
+// Separate budget: viewing a listing must not consume message or work-start quotas.
+const contactPreviewRateLimit = rateLimit({
+  windowMs: 60 * 1000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false,
+  keyGenerator: req => String(req.user.id),
+  handler: (_req,res) => res.status(429).json({ok:false,code:"CONTACT_PREVIEW_RATE_LIMITED",message:"تعداد بررسی‌ها زیاد است. کمی بعد دوباره تلاش کنید."}),
+});
 module.exports = {
+  contactPreviewRateLimit,
   agencyStartRateLimit,
   sendMessageRateLimit,
 };

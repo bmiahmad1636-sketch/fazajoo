@@ -17,7 +17,7 @@ async function request(path, options = {}) {
     },
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || data?.ok === false) throw new Error(data?.message || "ارتباط با پیام‌رسان فضاجو ناموفق بود.");
+  if (!response.ok || data?.ok === false) throw Object.assign(new Error(data?.message || "ارتباط با پیام‌رسان فضاجو ناموفق بود."), { status:response.status, code:data?.code });
   return data;
 }
 
@@ -39,6 +39,9 @@ export async function getChats(chatType = "personal") {
 }
 export async function setChatArchive(id, archived) {
   return request(`/chats/${encodeURIComponent(id)}/archive`, {method:"POST",body:JSON.stringify({archived})});
+}
+export async function getContactPreview(spaceId, signal) {
+  return request(`/chats/admission/${encodeURIComponent(spaceId)}?chatType=agency`, { signal, cache:"no-store" });
 }
 export async function getChat(id) { return (await request(`/chats/${id}`)).chat; }
 export async function createOrGetChat(spaceId, chatType = "personal") {

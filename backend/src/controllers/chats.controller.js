@@ -2,6 +2,7 @@ const crypto = require("crypto");
 const { query, pool } = require("../db/pool");
 const { withAgencyContactTransaction } = require("../services/agencyContactME04B.cjs");
 const { admitNewContact, isSpaceId } = require("../services/chatAdmission.cjs");
+const { nextIntroPending } = require("../services/chatIntroME04B1C.cjs");
 const { ensureTrustSafetySchema, getBlockStatus } = require("../services/trustSafety.service");
 
 const { getPolicy, ACTIVITY_JOIN, ARCHIVE_JOIN, ARCHIVED_SQL, SET_ARCHIVE_SQL } = require("../services/chatLifecycleCM03.service");
@@ -35,6 +36,7 @@ function ensureChatSchema() {
         ADD COLUMN IF NOT EXISTS chat_type VARCHAR(20) NOT NULL DEFAULT 'personal'
       `);
 
+      await query(`ALTER TABLE chats ADD COLUMN IF NOT EXISTS intro_pending BOOLEAN NOT NULL DEFAULT FALSE`);
       await query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_for_all_at TIMESTAMPTZ`);
       // Per-user visibility only. Original messages remain untouched for legal records.
       await query(`CREATE TABLE IF NOT EXISTS message_hidden_for_user (
@@ -114,6 +116,7 @@ function mapChat(row, currentUserId) {
     ownerId: row.owner_id,
     requesterId: row.requester_id,
     chatType: row.chat_type || "personal",
+    introPending: row.intro_pending === true,
     otherUserId: isOwner ? row.requester_id : row.owner_id,
     otherUserName: isOwner ? userLabel(row, "requester") : userLabel(row, "owner"),
     otherUserRole:
@@ -139,7 +142,7 @@ function mapChat(row, currentUserId) {
 
 const CHAT_SELECT = (withArchive = false) => `
   SELECT
-    c.id, c.space_id, c.original_space_id, c.owner_id, c.requester_id, c.chat_type, c.legal_mode, c.legal_hold, c.moderation_mode, c.created_at, c.updated_at,
+    c.id, c.space_id, c.original_space_id, c.owner_id, c.requester_id, c.chat_type, c.intro_pending, c.legal_mode, c.legal_hold, c.moderation_mode, c.created_at, c.updated_at,
     COALESCE(s.title,c.deleted_space_title) AS space_title, COALESCE(s.city,c.deleted_space_city) AS space_city, s.image_url AS space_image_url,
     COALESCE(s.listing_type,c.deleted_space_listing_type) AS space_listing_type,
     ou.full_name AS owner_name,
@@ -286,6 +289,7 @@ async function legalStatus(req, res) {
 
     return res.json({
       ok: true,
+      introPending: chat.intro_pending === true,
       globalBlocked: globalMode !== "active",
       chatBlocked: (chat.legal_mode || "active") !== "active",
       moderationBlocked: (chat.moderation_mode || "active") !== "active",
@@ -307,6 +311,30 @@ async function getOne(req, res) {
   } catch (error) {
     console.error("Chat load error:", error);
     return res.status(500).json({ ok: false, message: "دریافت گفتگو انجام نشد." });
+  }
+}
+
+// Preview uses the same server-side admission as create/first send. No chat or credit is created.
+async function contactPreview(req, res) {
+  res.set("Cache-Control", "no-store");
+  const spaceId = req.params.spaceId;
+  if (!isSpaceId(spaceId)) return res.status(400).json({ ok:false, message:"شناسه معتبر آگهی لازم است." });
+  try {
+    await ensureChatSchema();
+    await ensureTrustSafetySchema();
+    const result = await withAgencyContactTransaction(pool, async run => {
+      const { rows: [space] } = await run("SELECT owner_id FROM spaces WHERE id=$1", [spaceId]);
+      if (!space) throw Object.assign(new Error("آگهی پیدا نشد."), {status:404, code:"CONTACT_NOT_FOUND"});
+      const admission = await admitNewContact({ requesterId:req.user.id, spaceId, expectedOwnerId:space.owner_id,
+        requestedType:normalizeChatType(req.query?.chatType), reuseHistory:true, query:run });
+      await assertPairMayCommunicate(req.user.id, space.owner_id, run);
+      return { chatType:admission.chatType, existingChatId:admission.existingChatId || null };
+    });
+    return res.json({ok:true, allowed:true, ...result});
+  } catch (error) {
+    if (isAdmissionError(error)) return res.status(error.status).json({ok:false, code:error.code, message:error.message});
+    console.error("Contact preview error:", error);
+    return res.status(500).json({ok:false, message:"بررسی امکان گفتگو انجام نشد."});
   }
 }
 
@@ -456,7 +484,7 @@ async function send(req, res) {
         });
       }
       const { rows: [locked] } = await run(
-        `SELECT legal_mode, moderation_mode FROM chats
+        `SELECT legal_mode, moderation_mode, intro_pending FROM chats
          WHERE id=$1 AND owner_id=$2 AND requester_id=$3 FOR UPDATE`,
         [chat.id, current.owner_id, current.requester_id]
       );
@@ -471,9 +499,10 @@ async function send(req, res) {
       const { rows: [sender] } = await run("SELECT is_active FROM users WHERE id=$1 FOR SHARE", [req.user.id]);
       if (!sender?.is_active) throw Object.assign(new Error("حساب کاربری فعال نیست."), {status:403, code:"CONTACT_DENIED"});
       await assertPairMayCommunicate(req.user.id, otherUserId, run);
+      const introPending = nextIntroPending({chat: {...current, intro_pending:locked.intro_pending}, senderId:req.user.id, hasMessages:rows.length > 0});
       const message = await insertMessage(run);
-      await run(`UPDATE chats SET updated_at=NOW() WHERE id=$1`, [chat.id]);
-      return message;
+      await run(`UPDATE chats SET updated_at=NOW(), intro_pending=$2 WHERE id=$1`, [chat.id, introPending]);
+      return { ...message, introPending };
     });
 
     const row = result.rows[0];
@@ -487,6 +516,7 @@ async function send(req, res) {
     legalHold: Boolean(row.legal_hold),
     moderationMode: row.moderation_mode || 'active',
       readAt: row.read_at,
+      introPending: result.introPending,
     };
 
     const io = req.app.get("io");
@@ -688,4 +718,4 @@ async function unreadCount(req, res) {
   }
 }
 
-module.exports = { list, getOne, createOrGet, messages, send, deleteForAll, hideForMe, markRead, unreadCount, legalStatus, setArchive };
+module.exports = { list, getOne, contactPreview, createOrGet, messages, send, deleteForAll, hideForMe, markRead, unreadCount, legalStatus, setArchive };
