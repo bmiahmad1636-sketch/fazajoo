@@ -13,6 +13,7 @@ router.get(
   contactRevealLimiter,
   c.getContact
 );
+router.get("/:id/edit", requireAuth, c.getForEdit);
 router.get("/:id", c.getOne);
 router.post("/", requireAuth, c.create);
 router.patch("/:id", requireAuth, c.update);

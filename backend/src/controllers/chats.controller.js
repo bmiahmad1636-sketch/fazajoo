@@ -95,7 +95,10 @@ function normalizeChatType(value) {
 }
 
 function userLabel(row, prefix) {
-  return row[`${prefix}_name`] || row[`${prefix}_phone`] || "کاربر فضاجو";
+  const name = String(row[`${prefix}_name`] || "").trim();
+  // Account numbers must never become public chat display names.
+  const digits = name.replace(/[۰-۹]/g, c => String(c.charCodeAt(0) - 1776)).replace(/[٠-٩]/g, c => String(c.charCodeAt(0) - 1632)).replace(/[^0-9]/g, "");
+  return name && !(/^(?:0|98|0098)?9[0-9]{9}$/.test(digits)) ? name : "کاربر فضاجو";
 }
 
 function mapChat(row, currentUserId) {
@@ -139,8 +142,8 @@ const CHAT_SELECT = (withArchive = false) => `
     c.id, c.space_id, c.original_space_id, c.owner_id, c.requester_id, c.chat_type, c.legal_mode, c.legal_hold, c.moderation_mode, c.created_at, c.updated_at,
     COALESCE(s.title,c.deleted_space_title) AS space_title, COALESCE(s.city,c.deleted_space_city) AS space_city, s.image_url AS space_image_url,
     COALESCE(s.listing_type,c.deleted_space_listing_type) AS space_listing_type,
-    ou.full_name AS owner_name, ou.phone AS owner_phone,
-    ru.full_name AS requester_name, ru.phone AS requester_phone,
+    ou.full_name AS owner_name,
+    ru.full_name AS requester_name,
     CASE WHEN lm.deleted_for_all_at IS NOT NULL THEN 'این پیام حذف شده است' ELSE lm.text END AS last_message,
     lm.sender_id AS last_message_sender_id,
     lm.created_at AS last_message_at,

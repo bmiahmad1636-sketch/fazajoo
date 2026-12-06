@@ -11,7 +11,8 @@ import {
   useParams,
 } from "react-router-dom";
 
-import { updateSpace } from "../services/spaceService";
+import { getSpaceForEdit, updateSpace } from "../services/spaceService";
+import ListingContactPrivacy from "../components/ListingContactPrivacy";
 import ImageUploader from "../components/ImageUploader";
 import VideoUploader from "../components/VideoUploader";
 import NeshanLocationPicker from "../components/NeshanLocationPicker";
@@ -97,6 +98,7 @@ const EMPTY_FORM = {
   price: "",
   priceType: "monthly",
   phone: "",
+  phoneVisible: false,
   imageUrl: "",
   imageUrls: [],
   video: null,
@@ -170,6 +172,7 @@ function createFormFromParking(parking) {
     priceType:
       parking?.priceType || "monthly",
     phone: parking?.phone || "",
+    phoneVisible: parking?.phoneVisible === true,
     imageUrl:
       parking?.imageUrl || parking?.imageUrls?.[0] || "",
     video: parking?.video || null,
@@ -220,10 +223,7 @@ function createFormFromParking(parking) {
   };
 }
 
-function EditParking({
-  parkings = [],
-  updateParkingInState,
-}) {
+function EditParking() {
   const { id } = useParams();
   const navigate = useNavigate();
   const mapJourneyRef = useRef(null);
@@ -236,12 +236,17 @@ function EditParking({
     window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   }, [id]);
 
-  const parking = useMemo(() => {
-    return parkings.find(
-      (item) =>
-        String(item.id) === String(id)
-    );
-  }, [parkings, id]);
+  const [editableSpace, setEditableSpace] = useState(null);
+  const [editLoadError, setEditLoadError] = useState("");
+  const parking = String(editableSpace?.id) === String(id) ? editableSpace : null;
+  useEffect(() => {
+    let active = true;
+    setEditableSpace(null);
+    setEditLoadError("");
+    getSpaceForEdit(id).then(space => { if (active) setEditableSpace(space); })
+      .catch(error => { if (active) setEditLoadError(error?.message || "دریافت اطلاعات ویرایش انجام نشد."); });
+    return () => { active = false; };
+  }, [id]);
 
   const isWanted =
     (parking?.listingType || "offer") === "wanted";
@@ -590,6 +595,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
             : isWanted && parking?.category === "storage"
             ? writeWarehouseRequest("", form.warehouseRequest)
             : form.description.trim(),
+      phoneVisible: form.phoneVisible === true,
       agencyNetworkConsent: Boolean(form.agencyNetworkConsent),
       location: form.location,
 
@@ -597,13 +603,6 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
 
     try {
       await updateSpace(id, updatedData);
-
-      if (updateParkingInState) {
-        updateParkingInState(id, {
-          ...updatedData,
-          updatedAt: new Date(),
-        });
-      }
 
       const nextInitialForm = {
         ...form,
@@ -635,6 +634,8 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
     }
   };
 
+  if (!parking && !editLoadError) return <main className="edit-parking-not-found" role="status">در حال دریافت اطلاعات ویرایش…</main>;
+
   if (!parking) {
     return (
       <main className="edit-parking-not-found">
@@ -653,9 +654,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
           <h1>آگهی در دسترس نیست</h1>
 
           <p>
-            ممکن است آگهی حذف شده باشد یا
-            هنوز اطلاعات آن دریافت نشده
-            باشد.
+            {editLoadError}
           </p>
 
           <button
@@ -1284,6 +1283,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
                         </span>
                       )}
                     </div>
+                    <ListingContactPrivacy visible={form.phoneVisible} disabled={loading} onChange={value => { setForm(current => ({...current, phoneVisible: value})); setShowSuccess(false); }} />
                   </div>
 
                   {!(["parking", "storage", "warehouse", "land", "shop", "garden", "residential", "villa"].includes(parking?.category) && !isWanted) && !(isWanted && ["storage", "warehouse", "parking", "shop", "land", "residential", "villa", "garden", "other"].includes(parking?.category)) && !(parking?.category==="other" && !isWanted) && (
@@ -1502,8 +1502,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
                     <span>
                       <i>☎</i>
 
-                      {form.phone ||
-                        "شماره تماس"}
+                      {form.phoneVisible ? (form.phone || "شماره تماس") : "فقط گفتگو"}
                     </span>
                   </div>
 

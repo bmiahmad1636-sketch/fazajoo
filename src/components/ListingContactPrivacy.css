@@ -1,0 +1,8 @@
+.fj-contact-privacy{min-width:0;box-sizing:border-box;margin:14px 0;padding:14px;border:1px solid #d5e0d9;border-radius:14px;background:#f7faf7;display:grid;gap:8px;grid-column:1/-1;color:#193e32;direction:rtl}
+.fj-contact-privacy legend{font-weight:800;padding:0 6px;font-size:14px}
+.fj-contact-privacy label{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #dbe3df;background:#fff;border-radius:10px;cursor:pointer;margin:0;font-size:14px;line-height:1.75}
+.fj-contact-privacy label.is-selected{border-color:#28624e;background:#edf6f0}
+.fj-contact-privacy input[type=radio]{flex:0 0 auto;width:17px;height:17px;margin:4px 0 0;accent-color:#205b47}
+.fj-contact-privacy span{min-width:0;display:grid;gap:2px}
+.fj-contact-privacy strong{font-weight:750}.fj-contact-privacy small,.fj-contact-privacy p{color:#51665b;font-size:12px;line-height:1.8;font-weight:400}.fj-contact-privacy p{margin:0}
+.fj-contact-privacy:disabled label{cursor:default;opacity:.8}

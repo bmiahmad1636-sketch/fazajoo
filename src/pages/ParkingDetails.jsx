@@ -31,7 +31,7 @@ import VillaRentalBadges from "../components/VillaRentalBadges";
 import ResidentialRentalBadges from "../components/ResidentialRentalBadges";
 import { readOtherRequest, otherRequestAreaText, otherRequestBudgetText, otherRequestBudgetRows, otherRequestLabel, OTHER_REQUEST_DURATIONS, OTHER_REQUEST_FEATURES } from "../utils/otherRequest";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -115,6 +115,7 @@ function ParkingDetails({
   const [showPhone, setShowPhone] = useState(false);
   const [contactPhone, setContactPhone] = useState("");
   const [contactLoading, setContactLoading] = useState(false);
+  const contactRequest = useRef(0);
 
   const [user, setUser] =
     useState(null);
@@ -151,6 +152,16 @@ function ParkingDetails({
         String(item.id) === String(id)
     );
   }, [parkings, id]);
+
+  const phoneVisible = parking?.phoneVisible === true;
+  const contactUserId = user?.uid || user?.id || "";
+  useEffect(() => {
+    contactRequest.current++;
+    setShowPhone(false);
+    setContactPhone("");
+    setContactLoading(false);
+    return () => { contactRequest.current++; };
+  }, [id, contactUserId, phoneVisible]);
 
   // Read the same server-side favorite state used on the homepage cards.
   // Re-read when another card/page changes it, or authentication changes.
@@ -418,8 +429,10 @@ function ParkingDetails({
   };
 
   const handlePhoneToggle = async () => {
+    if (!phoneVisible || contactLoading) return;
     if (showPhone) {
       setShowPhone(false);
+      setContactPhone("");
       return;
     }
 
@@ -429,20 +442,17 @@ function ParkingDetails({
       return;
     }
 
-    if (contactPhone) {
-      setShowPhone(true);
-      return;
-    }
-
+    const requestId = ++contactRequest.current;
     try {
       setContactLoading(true);
       const phone = await getSpaceContact(parking.id);
+      if (requestId !== contactRequest.current) return;
       setContactPhone(phone);
-      setShowPhone(true);
+      setShowPhone(Boolean(phone));
     } catch (error) {
-      showInSiteAlert(error?.message || "دریافت شماره تماس انجام نشد.");
+      if (requestId === contactRequest.current) showInSiteAlert(error?.message || "دریافت شماره تماس انجام نشد.");
     } finally {
-      setContactLoading(false);
+      if (requestId === contactRequest.current) setContactLoading(false);
     }
   };
 
@@ -1522,12 +1532,12 @@ function ParkingDetails({
                         ? "متقاضی فضای موردنظرش را پیدا کرده است."
                         : isInactive
                           ? "این درخواست فعلاً توسط ثبت‌کننده غیرفعال شده است."
-                          : `اگر ${visibleCategory} مناسب داری، برای هماهنگی با متقاضی تماس بگیر یا پیام بده.`
+                          : phoneVisible ? `اگر ${visibleCategory} مناسب داری، برای هماهنگی با متقاضی تماس بگیر یا پیام بده.` : "اگر فضای مناسب داری، از طریق گفتگوی فضاجو پیام بده."
                       : isRented
                         ? "این فضا دیگر برای اجاره در دسترس نیست."
                         : isInactive
                           ? "این آگهی فعلاً توسط صاحب آن غیرفعال شده است."
-                          : "برای دریافت اطلاعات بیشتر و هماهنگی، شماره تماس را مشاهده کن."}
+                          : phoneVisible ? "برای دریافت اطلاعات بیشتر و هماهنگی، شماره تماس را مشاهده کن یا پیام بده." : "برای هماهنگی، از طریق گفتگوی فضاجو پیام بده."}
                   </p>
                 </div>
 
@@ -1545,7 +1555,7 @@ function ParkingDetails({
                           : "این آگهی موقتاً غیرفعال است و امکان تماس یا شروع گفتگوی جدید برای آن وجود ندارد."}
                     </p>
                   </div>
-                ) : (
+                ) : phoneVisible ? (
                   <div className="parking-contact-card__phone">
                     <button
                       type="button"
@@ -1564,7 +1574,7 @@ function ParkingDetails({
                             : "نمایش شماره تماس"}
                     </button>
 
-                    {showPhone && contactPhone && (
+                    {phoneVisible && user && showPhone && contactPhone && (
                       <a
                         href={`tel:${contactPhone}`}
                         className="parking-contact-card__phone-number"
@@ -1573,6 +1583,10 @@ function ParkingDetails({
                         <strong>{contactPhone}</strong>
                       </a>
                     )}
+                  </div>
+                ) : (
+                  <div className="parking-contact-card__unavailable">
+                    <span>💬</span><p>روش ارتباط انتخابی: فقط گفتگو در فضاجو</p>
                   </div>
                 )}
 

@@ -1,3 +1,4 @@
+import ListingContactPrivacy from "../components/ListingContactPrivacy";
 import { showInSiteAlert } from "../utils/inSiteDialog";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -93,6 +94,7 @@ const INITIAL_FORM = {
   price: "",
   priceType: "monthly",
   phone: "",
+  phoneVisible: false,
   imageUrl: "",
   imageUrls: [],
   video: null,
@@ -587,6 +589,7 @@ function AddParking() {
                 ? writeWarehouseRequest("", form.warehouseRequest)
                 : form.description.trim(),
 
+          phoneVisible: form.phoneVisible === true,
           agencyNetworkConsent: Boolean(form.agencyNetworkConsent),
           location: form.location,
 
@@ -1407,6 +1410,7 @@ function AddParking() {
                           </span>
                         )}
                       </div>
+                      <ListingContactPrivacy visible={form.phoneVisible} disabled={loading} onChange={value => setForm(current => ({...current, phoneVisible: value}))} />
                     </div>
 
                     {!(["parking", "storage", "warehouse", "land", "shop", "garden", "residential", "villa"].includes(form.category) && !isWantedAd) && !(isWantedAd && ["storage", "warehouse", "parking", "shop", "land", "residential", "villa", "garden", "other"].includes(form.category)) && !(form.category==="other" && !isWantedAd) && (
