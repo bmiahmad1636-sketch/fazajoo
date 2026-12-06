@@ -10,6 +10,7 @@ const {
   adImageUploadLimiter,
   adVideoUploadLimiter,
   agencyDocumentUploadLimiter,
+  agencyDocumentIpUploadLimiter,
 } = require("../middleware/uploadRateLimit.middleware");
 
 const controller = require("../controllers/uploads.controller");
@@ -100,6 +101,7 @@ router.post(
   "/agency-document",
   requireAuth,
   agencyDocumentUploadLimiter,
+  agencyDocumentIpUploadLimiter,
   agencyDocumentUpload.single("file"),
   controller.uploadAgencyDocument
 );
