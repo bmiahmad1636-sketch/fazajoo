@@ -326,11 +326,11 @@ async function contactPreview(req, res) {
       const { rows: [space] } = await run("SELECT owner_id FROM spaces WHERE id=$1", [spaceId]);
       if (!space) throw Object.assign(new Error("آگهی پیدا نشد."), {status:404, code:"CONTACT_NOT_FOUND"});
       const admission = await admitNewContact({ requesterId:req.user.id, spaceId, expectedOwnerId:space.owner_id,
-        requestedType:normalizeChatType(req.query?.chatType), reuseHistory:true, query:run });
+        requestedType:normalizeChatType(req.query?.chatType), reuseHistory:true, query:run, preview:true });
       await assertPairMayCommunicate(req.user.id, space.owner_id, run);
-      return { chatType:admission.chatType, existingChatId:admission.existingChatId || null };
+      return { allowed:admission.allowed !== false, chatType:admission.chatType, existingChatId:admission.existingChatId || null, canonicalSpaceId:admission.canonicalSpaceId || null, collaboration:admission.collaboration || null };
     });
-    return res.json({ok:true, allowed:true, ...result});
+    return res.json({ok:true, ...result});
   } catch (error) {
     if (isAdmissionError(error)) return res.status(error.status).json({ok:false, code:error.code, message:error.message});
     console.error("Contact preview error:", error);
@@ -477,11 +477,13 @@ async function send(req, res) {
       );
       if (!current) throw Object.assign(new Error("گفتگو پیدا نشد."), { status: 404, code: "CONTACT_NOT_FOUND" });
       const { rows } = await run(`SELECT 1 FROM messages WHERE chat_id=$1 LIMIT 1`, [chat.id]);
+      let acceptedCollaboration = false;
       if (!rows.length) {
-        await admitNewContact({
+        const admission = await admitNewContact({
           requesterId: current.requester_id, spaceId: current.space_id,
-          expectedOwnerId: current.owner_id, requestedType: current.chat_type, query: run,
+          expectedOwnerId: current.owner_id, requestedType: current.chat_type, query: run, chatId: chat.id,
         });
+        acceptedCollaboration = admission.collaboration === "accepted" && admission.existingChatId === chat.id;
       }
       const { rows: [locked] } = await run(
         `SELECT legal_mode, moderation_mode, intro_pending FROM chats
@@ -499,7 +501,7 @@ async function send(req, res) {
       const { rows: [sender] } = await run("SELECT is_active FROM users WHERE id=$1 FOR SHARE", [req.user.id]);
       if (!sender?.is_active) throw Object.assign(new Error("حساب کاربری فعال نیست."), {status:403, code:"CONTACT_DENIED"});
       await assertPairMayCommunicate(req.user.id, otherUserId, run);
-      const introPending = nextIntroPending({chat: {...current, intro_pending:locked.intro_pending}, senderId:req.user.id, hasMessages:rows.length > 0});
+      const introPending = acceptedCollaboration ? false : nextIntroPending({chat: {...current, intro_pending:locked.intro_pending}, senderId:req.user.id, hasMessages:rows.length > 0});
       const message = await insertMessage(run);
       await run(`UPDATE chats SET updated_at=NOW(), intro_pending=$2 WHERE id=$1`, [chat.id, introPending]);
       return { ...message, introPending };
@@ -718,4 +720,4 @@ async function unreadCount(req, res) {
   }
 }
 
-module.exports = { list, getOne, contactPreview, createOrGet, messages, send, deleteForAll, hideForMe, markRead, unreadCount, legalStatus, setArchive };
+module.exports = { ensureChatSchema, list, getOne, contactPreview, createOrGet, messages, send, deleteForAll, hideForMe, markRead, unreadCount, legalStatus, setArchive };

@@ -40,7 +40,7 @@ import {
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import { deleteSpace, getSpaceContact } from "../services/spaceService";
 import { getContactPreview } from "../services/chatService";
-import { requiresWorkPreview, compatibleSearchPath } from "../utils/contactAdmissionME04B1C.js";
+import { requiresWorkPreview, compatibleSearchPath, collaborationContactAction } from "../utils/contactAdmissionME04B1C.js";
 import { addFavorite, getFavoriteStatus, removeFavorite } from "../services/favoriteService";
 import { formatRialPrice } from "../utils/priceFormatter";
 
@@ -156,18 +156,27 @@ function ParkingDetails({
   }, [parkings, id]);
 
   const needsWorkPreview = requiresWorkPreview(user, parking);
-  const previewKey = needsWorkPreview ? JSON.stringify([parking.id,user.uid || user.id,user.agencyStatus,parking.agencyNetworkConsent,parking.status]) : "";
+  const previewKey = needsWorkPreview ? JSON.stringify([parking.id,user.uid || user.id,user.agencyStatus,parking.agencyNetworkConsent,parking.status,parking.ownerIsApprovedAgent,parking.ownerId]) : "";
   const [workPreview, setWorkPreview] = useState(null);
   const currentPreview = workPreview?.key === previewKey ? workPreview : null;
+  const collaborationAction = collaborationContactAction(id, currentPreview);
   useEffect(() => {
     if (!previewKey) return;
-    const abort = new AbortController();
-    getContactPreview(id, abort.signal).then(result => {
-      if (!abort.signal.aborted) setWorkPreview({key:previewKey,allowed:result.allowed === true,existingChatId:result.existingChatId,chatType:result.chatType});
-    }).catch(error => {
-      if (!abort.signal.aborted) setWorkPreview({key:previewKey,allowed:false,denied:error.status === 403, message:error.message});
-    });
-    return () => abort.abort();
+    let abort;
+    const refresh = () => {
+      abort?.abort();
+      abort = new AbortController();
+      const signal = abort.signal;
+      setWorkPreview(null);
+      getContactPreview(id, signal).then(result => {
+        if (!signal.aborted) setWorkPreview({key:previewKey,allowed:result.allowed === true,existingChatId:result.existingChatId,chatType:result.chatType,canonicalSpaceId:result.canonicalSpaceId,collaboration:result.collaboration});
+      }).catch(error => {
+        if (!signal.aborted) setWorkPreview({key:previewKey,allowed:false,denied:error.status === 403, message:error.message});
+      });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { abort?.abort(); window.removeEventListener("focus", refresh); };
   }, [id, previewKey]);
 
   const phoneVisible = parking?.phoneVisible === true;
@@ -1611,11 +1620,15 @@ function ParkingDetails({
                   !isOwner &&
                   !isRented &&
                   !isInactive && (
-                    needsWorkPreview && !currentPreview?.allowed ? (
+                    needsWorkPreview && collaborationAction ? (
+                      <Link className="parking-contact-card__phone-button" style={{marginTop:"12px",textDecoration:"none"}} to={collaborationAction.href}>
+                        <span>{currentPreview.collaboration === "accepted" ? "💬" : "🤝"}</span>{collaborationAction.label}
+                      </Link>
+                    ) : needsWorkPreview && !currentPreview?.allowed ? (
                       <div className="parking-contact-card__unavailable" role="status">
                         <span>💬</span>
                         <p>{!currentPreview ? "در حال بررسی امکان گفتگوی کاری…" : currentPreview.message || "امکان شروع گفتگوی کاری وجود ندارد."}</p>
-                        {currentPreview?.denied && <Link className="parking-contact-card__phone-button" style={{textDecoration:"none"}} to={compatibleSearchPath(parking)}>مشاهده عرضه‌های همین شهر و دسته</Link>}
+                        {currentPreview?.denied && (parking.ownerIsApprovedAgent === true ? <Link className="parking-contact-card__phone-button" style={{textDecoration:"none"}} to={`/agency/collaboration?spaceId=${encodeURIComponent(id)}`}>بررسی فرصت همکاری با مشاوران</Link> : <Link className="parking-contact-card__phone-button" style={{textDecoration:"none"}} to={compatibleSearchPath(parking)}>مشاهده عرضه‌های همین شهر و دسته</Link>)}
                         {currentPreview && !currentPreview.denied && <button type="button" className="parking-contact-card__phone-button" onClick={() => window.location.reload()}>بررسی مجدد</button>}
                       </div>
                     ) : <Link

@@ -88,7 +88,7 @@ test('migration additive, preview authenticated and independently limited, UI wi
  assert.match(read('backend/src/db/chat-intro-me04b1c.sql'),/ADD COLUMN IF NOT EXISTS intro_pending BOOLEAN NOT NULL DEFAULT FALSE/);
  const routes=read('backend/src/routes/chats.routes.js');assert.ok(routes.indexOf('router.use(requireAuth)')<routes.indexOf('router.get("/admission/:spaceId"'));
  assert.match(routes,/"\/admission\/:spaceId", contactPreviewRateLimit, controller.contactPreview/);
- const details=read('src/pages/ParkingDetails.jsx');assert.match(details,/needsWorkPreview && !currentPreview\?\.allowed/);assert.match(details,/getContactPreview\(id, abort.signal\)/);assert.match(details,/compatibleSearchPath\(parking\)/);
+ const details=read('src/pages/ParkingDetails.jsx');assert.match(details,/needsWorkPreview && !currentPreview\?\.allowed/);assert.match(details,/getContactPreview\(id, signal\)/);assert.match(details,/compatibleSearchPath\(parking\)/);
  const catalog=read('src/pages/parking.jsx');assert.match(catalog,/searchParams.get\("city"\)/);assert.match(catalog,/searchParams.get\("listingType"\)/);
  const chat=read('src/pages/Chat.jsx');assert.match(chat,/chatBlocked \|\| awaitingReply/);assert.match(chat,/setIntroPending\(status.introPending === true\)/);
 });

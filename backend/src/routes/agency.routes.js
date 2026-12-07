@@ -133,6 +133,7 @@ router.get("/public/:userId", async (req, res) => {
 });
 
 router.use(requireAuth);
+router.use("/collaboration", require("./agencyCollaborationME04B2.routes"));
 
 // سهمیه فرصت‌های شبکه مشاور تأییدشده
 // Explicitly local-only wallet purchase of network credits. No real payment gateway.

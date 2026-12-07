@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import {
   createOrGetChat,
@@ -20,6 +20,7 @@ import "./Chat.css";
 
 function Chat({ parkings = [] }) {
   const { parkingId } = useParams();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedConversationId = searchParams.get("conversationId") || "";
   const requestedChatType = searchParams.get("chatType") === "agency" ? "agency" : "personal";
@@ -76,6 +77,10 @@ function Chat({ parkings = [] }) {
           if (isOwner) throw new Error("برای پاسخ به متقاضی، گفتگو را از بخش «گفتگوهای من» باز کنید.");
           nextChat = await createOrGetChat(parkingId, requestedChatType);
           if (!active) return;
+          if (String(nextChat.parkingId).toLowerCase() !== parkingId.toLowerCase()) {
+            navigate(`/chat/${encodeURIComponent(nextChat.parkingId)}?conversationId=${encodeURIComponent(nextChat.id)}&chatType=agency`, {replace:true});
+            return;
+          }
           setSearchParams(
             {
               conversationId: nextChat.id,
@@ -107,7 +112,7 @@ function Chat({ parkings = [] }) {
     return () => {
       active = false;
     };
-  }, [userId, parkingId, requestedConversationId, requestedChatType, parking, isOwner, setSearchParams]);
+  }, [userId, parkingId, requestedConversationId, requestedChatType, parking, isOwner, setSearchParams, navigate]);
 
   useEffect(() => {
     if (!chat?.id) return undefined;

@@ -30,6 +30,7 @@ import Favorites from "./pages/Favorites";
 import Chat from "./pages/Chat";
 import Inbox from "./pages/Inbox";
 import AgencyDashboard from "./pages/AgencyDashboard";
+import AgencyCollaborationME04B2 from "./pages/AgencyCollaborationME04B2";
 import AgencyApplicants from "./pages/AgencyApplicants";
 import AgencyAccess from "./pages/AgencyAccess";
 import AdminDashboard from "./pages/AdminDashboard";
@@ -621,6 +622,12 @@ function App() {
 
 
 
+
+        <Route path="/agency/collaboration" element={
+          <AgentRoute user={user} authLoading={authLoading} userProfile={userProfile} profileLoading={profileLoading}>
+            <AgencyCollaborationME04B2 parkings={parkings} currentUser={user} />
+          </AgentRoute>
+        } />
 
         <Route
           path="/agency/inbox"

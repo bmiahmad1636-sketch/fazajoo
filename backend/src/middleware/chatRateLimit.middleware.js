@@ -31,8 +31,8 @@ const agencyStartRateLimit = rateLimit({
     const spaceId = typeof req.body?.spaceId === "string" ? req.body.spaceId.trim() : "";
     req.workRateLimitSkipped = true;
     if (req.user.account_type === "agent" && isSpaceId(spaceId)) {
-      const { rows: [space] } = await query("SELECT listing_type FROM spaces WHERE id=$1", [spaceId]);
-      req.workRateLimitSkipped = !isWorkContact(req.user, space?.listing_type, req.body?.chatType);
+      const { rows: [space] } = await query("SELECT s.listing_type, (u.account_type='agent' AND u.agency_status='approved') AS owner_is_approved_agent FROM spaces s JOIN users u ON u.id=s.owner_id WHERE s.id=$1", [spaceId]);
+      req.workRateLimitSkipped = !isWorkContact(req.user, space?.listing_type, req.body?.chatType, space?.owner_is_approved_agent);
     }
     return req.workRateLimitSkipped;
   },

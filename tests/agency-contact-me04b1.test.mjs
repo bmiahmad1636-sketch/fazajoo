@@ -53,7 +53,7 @@ const [r,o]=pair('parking').map(sql);
 const own=o=>({...o,owner_id:'agent',owner_is_approved_agent:true,agency_network_consent:false});
 function fixture({target=r,owned=[own(o)],unlocked=[],user=actor,fresh=actor,expectedOwnerId=target?.owner_id}={}){
  const calls=[];
- const query=async(q,args)=>{calls.push([q,args]);if(q.includes('to_regclass'))return {rows:[{ready:true}]};if(q.includes('FROM users WHERE'))return {rows:fresh?[fresh]:[]};if(q.includes('FROM agency_network_unlocks'))return {rows:unlocked};if(q.includes('WHERE s.owner_id=$1'))return {rows:owned};if(q.includes('WHERE s.id=$1'))return {rows:target?[target]:[]};throw Error('unexpected query');};
+ const query=async(q,args)=>{calls.push([q,args]);if(q.includes('to_regclass'))return {rows:[{ready:true}]};if(q.includes('FROM users WHERE'))return {rows:fresh?[fresh]:[]};if(q.includes('FROM agency_collaborations_me04b2'))return {rows:[]};if(q.includes('FROM agency_network_unlocks'))return {rows:unlocked};if(q.includes('WHERE s.owner_id=$1'))return {rows:owned};if(q.includes('WHERE s.id=$1'))return {rows:target?[target]:[]};throw Error('unexpected query');};
  return {calls,run:()=>authorizeAgencyContact({user,spaceId:target?.id??'missing',expectedOwnerId,query})};
 }
 for(const c of Object.keys(cases))test(`${c}: work-chat admission agrees with form-generated ranking in both directions`,async()=>{
@@ -80,7 +80,7 @@ test('create and first message share admission inside their transactions and pre
   const send = controller.slice(controller.indexOf('async function send('), controller.indexOf('async function hideForMe'));
   assert.match(create,/withAgencyContactTransaction\(pool, async run => \{[\s\S]*?await admitNewContact\([\s\S]*?query: run[\s\S]*?await run\([\s\S]*?INSERT INTO chats/);
   assert.match(send,/withAgencyContactTransaction\(pool, async run => \{[\s\S]*?pg_advisory_xact_lock[\s\S]*?await admitNewContact\([\s\S]*?query: run[\s\S]*?await insertMessage\(run\)/);
-  assert.match(controller,/SELECT 1 FROM messages WHERE chat_id=\$1 LIMIT 1[\s\S]*?if \(!rows.length\) \{\s*await admitNewContact\(\{\s*requesterId: current.requester_id/);
+  assert.match(controller,/SELECT 1 FROM messages WHERE chat_id=\$1 LIMIT 1[\s\S]*?if \(!rows.length\) \{\s*const admission = await admitNewContact\(\{\s*requesterId: current.requester_id/);
   assert.match(controller,/await assertPairMayCommunicate\(req.user.id, space.owner_id, run\)/);
   assert.match(controller,/await assertPairMayCommunicate\(req.user.id, otherUserId, run\)/);
 });
@@ -88,7 +88,7 @@ test('new-work-chat rate limiter runs after auth and classifies from the stored 
   const routes=source('backend/src/routes/chats.routes.js');
   const middleware=source('backend/src/middleware/chatRateLimit.middleware.js');
   assert.ok(routes.indexOf('router.use(requireAuth)')<routes.indexOf('router.post("/", agencyStartRateLimit'));
-  assert.match(middleware,/SELECT listing_type FROM spaces WHERE id=\$1/);
-  assert.match(middleware,/isWorkContact\(req.user, space\?\.listing_type, req.body\?\.chatType\)/);
+  assert.match(middleware,/SELECT s\.listing_type, .*owner_is_approved_agent FROM spaces s JOIN users u ON u\.id=s\.owner_id WHERE s\.id=\$1/);
+  assert.match(middleware,/isWorkContact\(req.user, space\?\.listing_type, req.body\?\.chatType, space\?\.owner_is_approved_agent\)/);
   assert.match(middleware,/limit: 12/);
 });

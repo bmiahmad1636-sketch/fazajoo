@@ -6,11 +6,12 @@ export const agencyNumber = value => Number(value).toLocaleString("fa-IR");
 const links = [
   ["dashboard", "/agency", "میز کار و تطبیق‌ها", "grid"],
   ["applicants", "/agency/applicants", "متقاضیان فضا", "search"],
+  ["collaboration", "/agency/collaboration", "همکاری با مشاوران", "handshake"],
   ["inbox", "/agency/inbox", "گفتگوهای کاری", "chat"],
   ["listings", "/my-parkings", "مدیریت فایل‌های من", "files"],
 ];
 function Glyph({ name }) {
-  const paths = { grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6", chat: "M3 4h18v13H9l-6 4z M7 9h10 M7 13h7", files: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8" };
+  const paths = { handshake: "M3 9l5-4 4 2 4-2 5 4-4 8-4 2-6-4-4-6 M8 5l4 4 3-2 4 4 M7 15l4-4", grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z", search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14 M15 15l6 6", chat: "M3 4h18v13H9l-6 4z M7 9h10 M7 13h7", files: "M5 3h10l4 4v14H5z M14 3v5h5 M8 12h8 M8 16h8" };
   return <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
 }
 export function AgencyShell({ active, title, subtitle, stats, children }) {

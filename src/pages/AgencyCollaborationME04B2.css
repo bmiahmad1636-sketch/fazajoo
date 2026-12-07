@@ -1,0 +1,8 @@
+.ag01 .me04b2-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.ag01 .me04b2-tabs button{font:inherit;font-weight:700;color:inherit;background:var(--surface,#fff);border:1px solid #cbd5d0;border-radius:12px;padding:12px 8px;cursor:pointer;min-width:0}
+.ag01 .me04b2-tabs button[aria-pressed=true]{background:#e8f4ec;border-color:#27634e;color:#174e3c}
+.ag01 .me04b2-tabs b{display:inline-block;margin-inline-start:5px;font-size:.85em}
+.ag01 .me04b2-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.ag01 .me04b2-status{border:1px solid #d5dad6;padding:6px 10px;border-radius:9px;font-size:.85rem}
+.ag01 .me04b2-status[data-state=accepted],.ag01 .me04b2-success{background:#e7f4ec;color:#174e3c;border-radius:9px;padding:10px}
+@media(max-width:620px){.ag01 .me04b2-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.ag01 .me04b2-actions>*{flex:1 1 130px;text-align:center}}
