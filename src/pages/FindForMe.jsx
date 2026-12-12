@@ -175,8 +175,8 @@ function formatLastCheck(value) {
 }
 
 function getLastFindStorageKey(user) {
-  const userId = user?.id || user?.uid || user?.backendId || "guest";
-  return `fazajoo:last-find-for-me:${userId}`;
+  const userId = user?.id || user?.uid || user?.backendId;
+  return userId ? `fazajoo:last-find-for-me:${userId}` : null;
 }
 
 
@@ -296,11 +296,13 @@ function FindForMe({ parkings = [], user = null }) {
   const lastFindStorageKey = useMemo(() => getLastFindStorageKey(user), [user]);
 
   useEffect(() => {
+    if (!lastFindStorageKey) return;
     try {
       const saved = window.localStorage.getItem(lastFindStorageKey);
       if (saved && saved.trim().length >= 4) {
         // آخرین جستجو برای ادامه نتایج حفظ می‌شود، اما کادر ورود دوباره خالی باز می‌شود.
-        setSubmittedText(saved);
+        setSubmittedText(saved.trim());
+        setLastSubmissionKind("restore");
       }
     } catch {
       // اگر ذخیره‌سازی مرورگر در دسترس نبود، خود جستجو همچنان کار می‌کند.
@@ -335,11 +337,11 @@ function FindForMe({ parkings = [], user = null }) {
 
     if (matches.length > 0) {
       setAutoFollowMessage(
-        `✨ پیداشون کردم! همین الان ${matches.length.toLocaleString("fa-IR")} آگهی مناسب برات پیدا کردم؛ از بهترین تطبیق شروع کردم. پیگیریت هم فعاله و اگر مورد تازه‌ای برسه، خبرت می‌کنم.`
+        `${matches.length.toLocaleString("fa-IR")} آگهی پیدا شد؛ نتیجه‌ها از بیشترین درصد تطبیق مرتب شده‌اند.`
       );
     } else {
       setAutoFollowMessage(
-        "🔎 فعلاً مورد مناسبی پیدا نکردم؛ ولی پیگیریت فعاله و به محض رسیدن آگهی مناسب، فضاجو خبرت می‌کنه."
+        "فعلاً آگهی مناسبی پیدا نشد. وضعیت پیگیری را در بخش پیگیری‌های هوشمند بررسی کنید."
       );
     }
 
@@ -408,7 +410,7 @@ function FindForMe({ parkings = [], user = null }) {
     setLastSubmissionKind(editingSearchId ? "edit" : "search");
     setSubmittedText(value);
     try {
-      window.localStorage.setItem(lastFindStorageKey, value);
+      if (lastFindStorageKey) window.localStorage.setItem(lastFindStorageKey, value);
     } catch {
       // ذخیره آخرین جستجو نباید اجرای جستجو را متوقف کند.
     }
@@ -480,7 +482,7 @@ function FindForMe({ parkings = [], user = null }) {
         setSubmittedText("");
         setAutoFollowMessage("");
         setLastSubmissionKind(null);
-        try { window.localStorage.removeItem(lastFindStorageKey); } catch {}
+        try { if (lastFindStorageKey) window.localStorage.removeItem(lastFindStorageKey); } catch {}
       }
     } catch (error) {
       setAlertMessage(error?.message || "حذف پیگیری انجام نشد.");
@@ -499,21 +501,29 @@ function FindForMe({ parkings = [], user = null }) {
 
   return (
     <main className="find-for-me" dir="rtl">
+      <div className="find-for-me__workspace">
       <section className="find-for-me__hero">
-        <span className="find-for-me__eyebrow">✨ جستجوی هوشمند فضاجو</span>
-        <p className="find-for-me__intro">
-          مثل یک آدم معمولی بنویس دنبال چه فضایی هستی؛ فضاجو خواسته‌ات را می‌فهمد و نزدیک‌ترین آگهی‌های موجود را با درصد تطبیق مرتب می‌کند.
-        </p>
-
+        <div className="find-for-me__hero-copy">
+          <span className="find-for-me__eyebrow"><span aria-hidden="true">✦</span> جستجوی هوشمند فضاجو</span>
+          <h1>فضای مناسب،<br /><span>نزدیک‌تر از همیشه</span></h1>
+          <p className="find-for-me__intro">بگویید دنبال چه فضایی هستید؛ فضاجو نزدیک‌ترین آگهی‌های موجود را با درصد تطبیق مرتب می‌کند.</p>
+          <div className="find-for-me__steps" aria-label="مراحل جستجو">
+            <span><b>۱</b> توصیف نیاز</span><span><b>۲</b> مقایسه آگهی‌ها</span><span><b>۳</b> پیگیری هوشمند</span>
+          </div>
+        </div>
+        <div className="find-for-me__composer">
         <form onSubmit={handleSubmit} className="find-for-me__form">
+          <label htmlFor="smart-search-query" className="find-for-me__input-label">دنبال چه فضایی هستید؟</label>
           <textarea
+            id="smart-search-query"
+            aria-describedby="smart-search-hint"
             value={text}
             onChange={(event) => setText(event.target.value)}
-            placeholder="مثلاً: یک ویلای ۲ خوابه در لاهیجان می‌خوام، حدود ۱۲۰ متر، شبی تا ۳۰ میلیون ریال"
-            rows={2}
+            placeholder="فضای موردنیاز خود را توصیف کنید..."
+            rows={3}
           />
           <div className="find-for-me__form-footer">
-            <span>نوع فضا، شهر، متراژ و بودجه را اگر می‌دانی بنویس.</span>
+            <span id="smart-search-hint">نوع فضا، شهر، متراژ و بودجه را در صورت امکان بنویسید.</span>
             <div className="find-for-me__submit-actions">
               {editingSearchId && (
                 <button type="button" className="find-for-me__cancel-edit" onClick={cancelEditSearch}>
@@ -521,16 +531,12 @@ function FindForMe({ parkings = [], user = null }) {
                 </button>
               )}
               <button type="submit" disabled={savingAlert}>
-                {savingAlert ? "در حال ذخیره..." : editingSearchId ? "✓ ذخیره و پیدا کن" : "✨ برام پیدا کن"}
+                {savingAlert ? "در حال ذخیره..." : editingSearchId ? "✓ ذخیره و پیدا کن" : "برام پیدا کن ←"}
               </button>
             </div>
           </div>
         </form>
 
-        <div className="find-for-me__examples">
-          <button type="button" onClick={() => setText("یک انبار ۲۰۰ متر در شهرضا می‌خوام تا ۱۵۰ میلیون ریال")}>انبار ۲۰۰ متری در شهرضا</button>
-          <button type="button" onClick={() => setText("ویلای ۲ خوابه در لاهیجان تا ۳۰ میلیون ریال")}>ویلای ۲ خوابه در لاهیجان</button>
-          <button type="button" onClick={() => setText("مغازه ۵۰ متر در اصفهان تا ۲۰۰ میلیون ریال")}>مغازه ۵۰ متری در اصفهان</button>
         </div>
       </section>
 
@@ -538,16 +544,17 @@ function FindForMe({ parkings = [], user = null }) {
         <section className="find-for-me__watch-panel">
           <div className="find-for-me__watch-head">
             <div>
-              <span>🔔 پیگیری هوشمند من</span>
-              <h2>{unreadCount ? `${unreadCount.toLocaleString("fa-IR")} نتیجه تازه برای پیگیری‌هایت داری` : "فضاجو حواسش به درخواست‌هایت هست"}</h2>
+              <span>پیگیری‌های هوشمند من</span>
+              <h2>{unreadCount ? `${unreadCount.toLocaleString("fa-IR")} نتیجه تازه برای پیگیری‌هایت داری` : "درخواست‌های ذخیره‌شده"}</h2>
             </div>
             {unreadCount > 0 && <button type="button" onClick={handleReadAll}>همه را دیدم</button>}
           </div>
 
+          {panelLoading && <p className="find-for-me__loading" role="status">در حال دریافت پیگیری‌ها…</p>}
           {unreadCount > 0 && (
             <div className="find-for-me__fresh-summary">
-              <strong>✨ {unreadCount.toLocaleString("fa-IR")} نتیجه تازه پیدا شده</strong>
-              <span>نتیجه‌ها را پایین صفحه به‌صورت کامل و با درصد تطبیق می‌بینی.</span>
+              <strong>{unreadCount.toLocaleString("fa-IR")} نتیجه تازه پیدا شده</strong>
+              <span>پیگیری‌ها و آگهی‌های مناسب را در کارت‌های زیر بررسی کنید.</span>
             </div>
           )}
 
@@ -611,13 +618,14 @@ function FindForMe({ parkings = [], user = null }) {
 
           <section id="fazajoo-smart-results" className="find-for-me__results">
             {autoFollowMessage && (
-              <div className="find-for-me__auto-follow-message find-for-me__auto-follow-message--results">
+              <div className="find-for-me__auto-follow-message find-for-me__auto-follow-message--results" role="status">
                 {autoFollowMessage}
               </div>
             )}
             <div className="find-for-me__results-head">
               <div>
                 <span>پیشنهادهای فضاجو</span>
+                {lastSubmissionKind === "restore" && <p style={{ overflowWrap: "anywhere" }}>آخرین جستجو: {submittedText}</p>}
                 <h2>{matches.length ? `${matches.length.toLocaleString("fa-IR")} آگهی مناسب پیدا شد` : "هنوز آگهی مناسبی پیدا نشد"}</h2>
               </div>
               <Link to="/parking">دیدن همه آگهی‌ها ←</Link>
@@ -628,8 +636,9 @@ function FindForMe({ parkings = [], user = null }) {
                 {matches.map((item) => (
                   <article className="find-for-me__match" key={item.offer.id}>
                     <div className="find-for-me__score">
+                      <span>درصد تطبیق با درخواست</span>
+                      <div className="find-for-me__score-meter" aria-hidden="true"><i style={{ width: `${item.score}%` }} /></div>
                       <strong>{item.score.toLocaleString("fa-IR")}٪</strong>
-                      <span>تطبیق</span>
                     </div>
                     <ParkingCard parking={item.offer} />
                     {!!item.reasons.length && (
@@ -642,18 +651,26 @@ function FindForMe({ parkings = [], user = null }) {
               </div>
             ) : (
               <div className="find-for-me__empty">
-                <div>🔎</div>
+                <div className="find-for-me__empty-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></div>
                 <h3>این یکی را هنوز پیدا نکردیم</h3>
                 <p>
-                  پیگیری این درخواست فعال است؛ اگر آگهی تازه‌ای با حداقل ۷۰٪ تطابق پیدا شود، فضاجو بهت خبر می‌دهد.
+                  {user ? "اگر پیگیری این درخواست با موفقیت ذخیره و فعال شده باشد، فضاجو برای آگهی‌های تازه با حداقل ۷۰٪ تطابق به شما خبر می‌دهد." : "برای ذخیره پیگیری و دریافت اعلان آگهی‌های تازه، وارد حساب فضاجو شوید."}
                 </p>
               </div>
             )}
           </section>
         </>
       )}
+      </div>
     </main>
   );
 }
 
-export default FindForMe;
+// Isolate all in-memory query and tracking state when the account changes.
+// Restoration is a read-only operation; guests do not persist query text.
+function FindForMeAccountBoundary(props) {
+  const accountKey = getLastFindStorageKey(props.user);
+  return <FindForMe key={accountKey ?? "guest"} {...props} />;
+}
+
+export default FindForMeAccountBoundary;

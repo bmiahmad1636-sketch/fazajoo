@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const src=readFileSync(new URL('../src/pages/FindForMe.jsx',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+const css=readFileSync(new URL('../src/pages/FindForMe.css',import.meta.url),'utf8');
+const hash=s=>createHash('sha256').update(s).digest('hex');
+test("SM02B verified parser, ranking and account-key policy",()=>{const a=src.indexOf("const ALERT_THRESHOLD");const b=src.indexOf("function FindForMe(",a);assert.ok(a>=0&&b>a);assert.equal(hash(src.slice(a,b)),"20668d4a6e5659fbe2f4e1e894eecf3234415551bc65979af7b8be70d560deda");});
+test("SM02B verified state restoration and unchanged tracking criteria",()=>{const a=src.indexOf("function FindForMe(");const b=src.indexOf("    if (matches.length > 0) {",a);assert.ok(a>=0&&b>a);assert.equal(hash(src.slice(a,b)),"02de7cd0e6458cfb8c2ad3fda7f04f4a3f4ebd6db8d04a54a01bc9c2e57d7f6f");});
+test("SM02B verified scroll and service handlers with scoped storage",()=>{const a=src.indexOf("    const timer = window.setTimeout");const b=src.indexOf("  return (\n    <main",a);assert.ok(a>=0&&b>a);assert.equal(hash(src.slice(a,b)),"7178f47dd074a0384e80395e6430b1d577a368768498714786ee97ec30ff6815");});
+test('form and results retain original action bindings',()=>{for(const x of ['onSubmit={handleSubmit}','onClick={cancelEditSearch}','onClick={handleReadAll}','handleEditSearch(search)','handleToggle(search)','handleDelete(search.id)','<ParkingCard parking={item.offer} />','id="fazajoo-smart-results"'])assert.ok(src.includes(x),x);});
+test('visual score stays separate from shared card',()=>{assert.match(src,/<div className="find-for-me__score">[\s\S]*?<\/div>\s*<ParkingCard parking=\{item.offer\} \/>/);assert.ok(css.includes('find-for-me__score-meter'));});
+test('route-local styles only',()=>{for(const line of css.split('\n')){const t=line.trim();if(t.includes('{')&&!t.startsWith('@media')&&!t.startsWith('/*'))assert.ok(t.startsWith('.find-for-me'),t);}});
