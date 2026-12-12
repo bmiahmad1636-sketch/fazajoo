@@ -1,0 +1,96 @@
+/* DS18: one decision panel, scoped to the details page. DS12 placements remain intact. */
+.parking-details-page {
+  --ds18-dark: #252a2e;
+  --ds18-paper: #fff;
+  --ds18-ink: #252a2e;
+  --ds18-muted: #59636b;
+  --ds18-line: #e8eaec;
+  --ds18-orange: #c4500d;
+}
+.parking-details-page .parking-details-decision {
+  gap: 0 !important;
+  border: 1px solid #e1e4e6;
+  border-radius: 22px;
+  background: var(--ds18-paper);
+  box-shadow: 0 12px 32px rgba(37,42,46,.08);
+  min-width: 0;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch !important;
+  text-align: start !important;
+  gap: 9px;
+  padding: 21px 20px 17px !important;
+  background: var(--ds18-dark) !important;
+  color: #fff !important;
+  border: 0 !important;
+  border-radius: 20px !important;
+  box-shadow: none !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+.parking-details-page .parking-details-price-placement--sidebar .parking-details-hero__price { border-radius: 21px 21px 0 0 !important; }
+.parking-details-page .parking-details-price-placement .parking-details-hero__price > span {
+  display: flex; align-items: center; gap: 8px;
+  font-size: .86rem !important; font-weight: 750; color: #f1f3f5 !important;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price > span::before {
+  content: ""; width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #ff9a54;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money {
+  margin: 0 !important; gap: 0 !important;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__row {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  background: transparent !important; border: 0 !important; border-radius: 0 !important;
+  padding: 8px 0 !important; min-width: 0;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__row + .parking-details-shop-money__row { border-top: 1px solid #4d5358 !important; }
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__label { color: #cbd0d5 !important; font-size: .77rem !important; }
+.parking-details-page .parking-details-price-placement .parking-details-hero__price > strong,
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__amount {
+  color: #fff !important; -webkit-text-fill-color: #fff !important;
+  font-size: clamp(1.05rem,2.1vw,1.34rem) !important;
+  font-weight: 800; line-height: 1.55 !important; overflow-wrap: anywhere; white-space: normal;
+  max-width: 100%; min-width: 0; font-variant-numeric: normal; letter-spacing: normal;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price > small { color: #bec5cb !important; font-size: .69rem !important; line-height: 1.7; }
+.parking-details-page .parking-details-decision :is(.parking-contact-card,.parking-owner-card,.parking-owner-note) {
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  background: transparent !important; padding: 17px 19px !important; min-width: 0;
+}
+.parking-details-page .parking-details-decision .parking-contact-card__owner { gap: 11px !important; margin: 0 0 14px; align-items: center; }
+.parking-details-page .parking-details-decision .parking-contact-card__avatar { width: 46px !important; height: 46px !important; flex-basis: 46px; border-radius: 50% !important; color: #3c4650 !important; background: #edf0f2 !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__owner strong { color: var(--ds18-ink) !important; font-size: 1rem !important; line-height: 1.65; overflow: visible; text-overflow: clip; }
+.parking-details-page .parking-details-decision .parking-contact-card__owner span { color: var(--ds18-muted) !important; font-size: .72rem; }
+.parking-details-page .parking-details-decision .parking-contact-card__header { border-top: 1px solid var(--ds18-line); padding-top: 11px; margin-top: 11px; }
+.parking-details-page .parking-details-decision .parking-contact-card__header h2 { font-size: .85rem !important; font-weight: 750; margin: 0 0 10px !important; color: var(--ds18-ink) !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__privacy { display:flex; align-items:center; gap:7px; color: var(--ds18-muted); margin: 0 0 10px; font-size: .75rem; line-height: 1.7; }
+.parking-details-page .parking-details-decision .parking-contact-card__privacy p { margin: 0; }
+.parking-details-page .parking-details-decision .parking-contact-card__privacy .parking-sidebar-icon { width: 15px; height: 15px; flex-basis: 15px; }
+.parking-details-page .parking-details-decision .parking-contact-card > a.parking-contact-card__action-primary {
+  min-height: 50px !important; border-radius: 12px !important; background: var(--ds18-orange) !important;
+  color: #fff !important; border-color: var(--ds18-orange) !important; font-size: .91rem !important;
+  font-weight: 800; margin-top: 8px !important; box-shadow: 0 5px 12px rgba(196,80,13,.13) !important;
+}
+.parking-details-page .parking-details-decision .parking-contact-card > a.parking-contact-card__action-primary:hover { background: #a63e08 !important; border-color: #a63e08 !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__agency-profile { margin: 0 0 10px !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__safety { border-top: 1px solid var(--ds18-line); margin-top: 15px; padding-top: 11px; display: flex; flex-direction: column-reverse; gap: 7px; }
+.parking-details-page .parking-details-decision .parking-contact-card__notice { padding: 0 !important; margin: 0 !important; border: 0 !important; background: transparent !important; color: var(--ds18-muted); }
+.parking-details-page .parking-details-decision .parking-contact-card__notice p { font-size: .72rem; line-height: 1.8 !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__safety .trust-actions { margin: 0 !important; }
+.parking-details-page .parking-details-decision .parking-contact-card__safety .trust-actions__report { border: 0 !important; background: transparent !important; color: var(--ds18-muted) !important; padding: 5px 0 !important; min-height: 36px; box-shadow: none !important; font-size: .73rem !important; }
+.parking-details-page .parking-details-decision .parking-owner-card { border-top: 1px solid var(--ds18-line) !important; }
+.parking-details-page .parking-details-decision .parking-owner-card__actions { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,108px),1fr)); gap: 8px; }
+.parking-details-page .parking-details-decision .parking-owner-card__actions button { margin: 0 !important; }
+.parking-details-page .parking-details-decision .parking-owner-card__edit { background: var(--ds18-orange) !important; border-color: var(--ds18-orange) !important; color: #fff !important; }
+.parking-details-page .parking-details-decision .parking-owner-card__edit:hover:not(:disabled) { background: #a63e08 !important; color: #fff !important; }
+.parking-details-page .parking-details-decision .parking-owner-note { border-top: 1px solid var(--ds18-line) !important; padding: 9px 19px !important; color: var(--ds18-muted); }
+.parking-details-page .parking-details-decision .parking-owner-note p { font-size: .7rem; }
+@media (max-width: 420px) {
+  .parking-details-page .parking-details-price-placement .parking-details-hero__price { padding: 17px 15px !important; }
+  .parking-details-page .parking-details-decision :is(.parking-contact-card,.parking-owner-card) { padding: 15px !important; }
+}

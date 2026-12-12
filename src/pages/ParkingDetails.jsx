@@ -55,7 +55,29 @@ import "./ParkingDetailsHeroMetaDS13.css";
 import "./ParkingDetailsMetaRailDS14.css";
 import "./ParkingDetailsTitleCityDS15.css";
 import "./ParkingDetailsMoneyDS16.css";
+import "./ParkingDetailsSidebarDS17.css";
+import "./ParkingDetailsDecisionDS18.css";
+import "./ParkingDetailsPolishDS19.css";
 
+
+// DS17: decorative, local line icons; action text remains the accessible name.
+function DetailSidebarIcon({ name }) {
+  const paths = {
+    phone: "M22 16.9v3a2 2 0 0 1-2.2 2A18 18 0 0 1 4.1 6.2 2 2 0 0 1 6.1 4h3a2 2 0 0 1 2 1.7l.5 2.4a2 2 0 0 1-.6 2l-1.3 1.3a14 14 0 0 0 4.9 4.9l1.3-1.3a2 2 0 0 1 2-.6l2.4.5a2 2 0 0 1 1.7 2Z",
+    message: "M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.9-4.1A8.5 8.5 0 1 1 21 11.5Z",
+    link: "M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2 M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2",
+    check: "m5 12 4 4L19 6",
+    pause: "M9 5v14 M15 5v14",
+    user: "M20 21v-2a7 7 0 0 0-14 0v2 M13 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
+    building: "M4 21V3h16v18 M2 21h20 M9 7h1m4 0h1M9 11h1m4 0h1M10 21v-6h4v6",
+    shield: "M12 22S4 18 4 10V5l8-3 8 3v5c0 8-8 12-8 12Z M9 12l2 2 4-4",
+    edit: "m15 5 4 4 M4 20l5-1L21 7l-4-4L5 15l-1 5Z",
+    trash: "M3 6h18 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
+    info: "M12 11v5 M12 7h.01 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+    manage: "M4 7h16 M4 17h16 M8 4v6 M16 14v6",
+  };
+  return <svg className="parking-sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d={paths[name]} /></svg>;
+}
 
 const CATEGORY_INFO = {
   parking: {
@@ -1526,131 +1548,14 @@ function ParkingDetails({
               </article>
             </div>
 
-            <aside className="parking-details-sidebar">
+            <aside className="parking-details-sidebar parking-details-decision">
               <div className="parking-details-price-placement parking-details-price-placement--sidebar">
                 {ds12PriceCard}
               </div>
               <div className="parking-contact-card">
-                <div className="parking-contact-card__header">
-                  <span className="parking-contact-card__eyebrow">
-                    {isWanted
-                      ? "ارتباط با متقاضی"
-                      : "ارتباط با آگهی‌دهنده"}
-                  </span>
-
-                  <h2>
-                    {isWanted
-                      ? isRented
-                        ? "این درخواست تأمین شده"
-                        : isInactive
-                          ? "این درخواست غیرفعال است"
-                          : "این نیاز را می‌توانی تأمین کنی؟"
-                      : isRented
-                        ? `این ${visibleCategory} اجاره داده شده`
-                        : isInactive
-                          ? "این آگهی غیرفعال است"
-                          : `این ${visibleCategory} را پسندیدی؟`}
-                  </h2>
-
-                  <p>
-                    {isWanted
-                      ? isRented
-                        ? "متقاضی فضای موردنظرش را پیدا کرده است."
-                        : isInactive
-                          ? "این درخواست فعلاً توسط ثبت‌کننده غیرفعال شده است."
-                          : phoneVisible ? `اگر ${visibleCategory} مناسب داری، برای هماهنگی با متقاضی تماس بگیر یا پیام بده.` : "اگر فضای مناسب داری، از طریق گفتگوی فضاجو پیام بده."
-                      : isRented
-                        ? "این فضا دیگر برای اجاره در دسترس نیست."
-                        : isInactive
-                          ? "این آگهی فعلاً توسط صاحب آن غیرفعال شده است."
-                          : phoneVisible ? "برای دریافت اطلاعات بیشتر و هماهنگی، شماره تماس را مشاهده کن یا پیام بده." : "برای هماهنگی، از طریق گفتگوی فضاجو پیام بده."}
-                  </p>
-                </div>
-
-                {isRented || isInactive ? (
-                  <div className="parking-contact-card__unavailable">
-                    <span>{isRented ? "✅" : "⏸"}</span>
-
-                    <p>
-                      {isWanted
-                        ? isRented
-                          ? "این درخواست تأمین شده و امکان تماس یا شروع گفتگوی جدید برای آن غیرفعال است."
-                          : "این درخواست موقتاً غیرفعال است و امکان تماس یا شروع گفتگوی جدید برای آن وجود ندارد."
-                        : isRented
-                          ? "این فضا اجاره داده شده و امکان تماس یا شروع گفتگوی جدید برای آن غیرفعال است."
-                          : "این آگهی موقتاً غیرفعال است و امکان تماس یا شروع گفتگوی جدید برای آن وجود ندارد."}
-                    </p>
-                  </div>
-                ) : phoneVisible ? (
-                  <div className="parking-contact-card__phone">
-                    <button
-                      type="button"
-                      className="parking-contact-card__phone-button"
-                      onClick={handlePhoneToggle}
-                      disabled={contactLoading}
-                    >
-                      <span>📞</span>
-
-                      {contactLoading
-                        ? "در حال دریافت شماره..."
-                        : showPhone
-                          ? "پنهان کردن شماره"
-                          : isWanted
-                            ? "نمایش شماره متقاضی"
-                            : "نمایش شماره تماس"}
-                    </button>
-
-                    {phoneVisible && user && showPhone && contactPhone && (
-                      <a
-                        href={`tel:${contactPhone}`}
-                        className="parking-contact-card__phone-number"
-                      >
-                        <span>تماس مستقیم</span>
-                        <strong>{contactPhone}</strong>
-                      </a>
-                    )}
-                  </div>
-                ) : (
-                  <div className="parking-contact-card__unavailable">
-                    <span>💬</span><p>روش ارتباط انتخابی: فقط گفتگو در فضاجو</p>
-                  </div>
-                )}
-
-                {!authLoading &&
-                  !isOwner &&
-                  !isRented &&
-                  !isInactive && (
-                    needsWorkPreview && collaborationAction ? (
-                      <Link className="parking-contact-card__phone-button" style={{marginTop:"12px",textDecoration:"none"}} to={collaborationAction.href}>
-                        <span>{currentPreview.collaboration === "accepted" ? "💬" : "🤝"}</span>{collaborationAction.label}
-                      </Link>
-                    ) : needsWorkPreview && !currentPreview?.allowed ? (
-                      <div className="parking-contact-card__unavailable" role="status">
-                        <span>💬</span>
-                        <p>{!currentPreview ? "در حال بررسی امکان گفتگوی کاری…" : currentPreview.message || "امکان شروع گفتگوی کاری وجود ندارد."}</p>
-                        {currentPreview?.denied && (parking.ownerIsApprovedAgent === true ? <Link className="parking-contact-card__phone-button" style={{textDecoration:"none"}} to={`/agency/collaboration?spaceId=${encodeURIComponent(id)}`}>بررسی فرصت همکاری با مشاوران</Link> : <Link className="parking-contact-card__phone-button" style={{textDecoration:"none"}} to={compatibleSearchPath(parking)}>مشاهده عرضه‌های همین شهر و دسته</Link>)}
-                        {currentPreview && !currentPreview.denied && <button type="button" className="parking-contact-card__phone-button" onClick={() => window.location.reload()}>بررسی مجدد</button>}
-                      </div>
-                    ) : <Link
-                      to={needsWorkPreview ? `/chat/${parking.id}?chatType=agency${currentPreview.existingChatId ? `&conversationId=${encodeURIComponent(currentPreview.existingChatId)}` : ""}` : `/chat/${parking.id}`}
-                      className="parking-contact-card__phone-button"
-                      style={{
-                        marginTop: "12px",
-                        textDecoration: "none",
-                      }}
-                    >
-                      <span>💬</span>
-                      {isWanted
-                        ? "ارسال پیام به متقاضی"
-                        : "ارسال پیام به آگهی‌دهنده"}
-                    </Link>
-                  )}
-
-                <div className="parking-contact-card__divider" />
-
                 <div className="parking-contact-card__owner">
                   <div className="parking-contact-card__avatar">
-                    {parking?.ownerIsApprovedAgent ? "✓" : isWanted ? "م" : "ف"}
+                    <DetailSidebarIcon name={parking?.ownerIsApprovedAgent ? "check" : "user"} />
                   </div>
 
                   <div>
@@ -1673,11 +1578,101 @@ function ParkingDetails({
                     to={`/agency-profile/${parking.ownerId}`}
                     className="parking-contact-card__agency-profile"
                   >
-                    <span>🏢</span>
+                    <DetailSidebarIcon name="building" />
                     مشاهده پروفایل عمومی مشاور
                   </Link>
                 )}
 
+                {!authLoading && isOwner ? (
+                  <div className="parking-contact-card__own-method">
+                    <DetailSidebarIcon name="info" />
+                    <p>{isRented || isInactive
+                      ? "ارتباط جدید برای این مورد غیرفعال است."
+                      : phoneVisible
+                        ? "روش ارتباط: تماس و گفتگوی فضاجو"
+                        : "روش ارتباط: فقط گفتگوی فضاجو"}</p>
+                  </div>
+                ) : (
+                  <>
+                <div className="parking-contact-card__header">
+                  <h2>{isWanted ? "ارتباط با متقاضی" : "ارتباط با آگهی‌دهنده"}</h2>
+                </div>
+                {isRented || isInactive ? (
+                  <div className="parking-contact-card__unavailable">
+                    <DetailSidebarIcon name={isRented ? "check" : "pause"} />
+
+                    <p>
+                      {isWanted
+                        ? isRented
+                          ? "این درخواست تأمین شده و امکان تماس یا شروع گفتگوی جدید برای آن غیرفعال است."
+                          : "این درخواست موقتاً غیرفعال است و امکان تماس یا شروع گفتگوی جدید برای آن وجود ندارد."
+                        : isRented
+                          ? "این فضا اجاره داده شده و امکان تماس یا شروع گفتگوی جدید برای آن غیرفعال است."
+                          : "این آگهی موقتاً غیرفعال است و امکان تماس یا شروع گفتگوی جدید برای آن وجود ندارد."}
+                    </p>
+                  </div>
+                ) : phoneVisible ? (
+                  <div className="parking-contact-card__phone">
+                    <button
+                      type="button"
+                      className="parking-contact-card__phone-button"
+                      onClick={handlePhoneToggle}
+                      disabled={contactLoading}
+                    >
+                      <DetailSidebarIcon name="phone" />
+
+                      {contactLoading
+                        ? "در حال دریافت شماره..."
+                        : showPhone
+                          ? "پنهان کردن شماره"
+                          : isWanted
+                            ? "نمایش شماره متقاضی"
+                            : "نمایش شماره تماس"}
+                    </button>
+
+                    {phoneVisible && user && showPhone && contactPhone && (
+                      <a
+                        href={`tel:${contactPhone}`}
+                        className="parking-contact-card__phone-number"
+                      >
+                        <span>تماس مستقیم</span>
+                        <strong>{contactPhone}</strong>
+                      </a>
+                    )}
+                  </div>
+                ) : (
+                  <div className="parking-contact-card__privacy">
+                    <DetailSidebarIcon name="message" /><p>فقط از طریق گفتگوی فضاجو</p>
+                  </div>
+                )}
+
+                {!authLoading &&
+                  !isOwner &&
+                  !isRented &&
+                  !isInactive && (
+                    needsWorkPreview && collaborationAction ? (
+                      <Link className="parking-contact-card__phone-button parking-contact-card__action-primary" to={collaborationAction.href}>
+                        <DetailSidebarIcon name={currentPreview.collaboration === "accepted" ? "message" : "link"} />{collaborationAction.label}
+                      </Link>
+                    ) : needsWorkPreview && !currentPreview?.allowed ? (
+                      <div className="parking-contact-card__unavailable" role="status">
+                        <DetailSidebarIcon name="message" />
+                        <p>{!currentPreview ? "در حال بررسی امکان گفتگوی کاری…" : currentPreview.message || "امکان شروع گفتگوی کاری وجود ندارد."}</p>
+                        {currentPreview?.denied && (parking.ownerIsApprovedAgent === true ? <Link className="parking-contact-card__phone-button" to={`/agency/collaboration?spaceId=${encodeURIComponent(id)}`}>بررسی فرصت همکاری با مشاوران</Link> : <Link className="parking-contact-card__phone-button" to={compatibleSearchPath(parking)}>مشاهده عرضه‌های همین شهر و دسته</Link>)}
+                        {currentPreview && !currentPreview.denied && <button type="button" className="parking-contact-card__phone-button" onClick={() => window.location.reload()}>بررسی مجدد</button>}
+                      </div>
+                    ) : <Link
+                      to={needsWorkPreview ? `/chat/${parking.id}?chatType=agency${currentPreview.existingChatId ? `&conversationId=${encodeURIComponent(currentPreview.existingChatId)}` : ""}` : `/chat/${parking.id}`}
+                      className="parking-contact-card__phone-button parking-contact-card__action-primary"
+                    >
+                      <DetailSidebarIcon name="message" />
+                      {isWanted
+                        ? "ارسال پیام به متقاضی"
+                        : "ارسال پیام به آگهی‌دهنده"}
+                    </Link>
+                  )}
+
+                <div className="parking-contact-card__safety">
                 {!authLoading && user && !isOwner && parking?.ownerId && (
                   <TrustSafetyActions
                     targetType="listing"
@@ -1687,7 +1682,7 @@ function ParkingDetails({
                 )}
 
                 <div className="parking-contact-card__notice">
-                  <span>🛡</span>
+                  <DetailSidebarIcon name="shield" />
 
                   <p>
                     {isWanted
@@ -1695,12 +1690,15 @@ function ParkingDetails({
                       : "پیش از پرداخت یا توافق، اطلاعات آگهی را بررسی کنید."}
                   </p>
                 </div>
+                </div>
+                  </>
+                )}
               </div>
 
               {!authLoading && isOwner && (
                 <div className="parking-owner-card">
                   <div className="parking-owner-card__heading">
-                    <span>⚙</span>
+                    <span><DetailSidebarIcon name="manage" /></span>
 
                     <div>
                       <strong>
@@ -1717,12 +1715,13 @@ function ParkingDetails({
                     </div>
                   </div>
 
+                  <div className="parking-owner-card__actions">
                   <button
                     type="button"
                     className="parking-owner-card__edit"
                     onClick={handleEdit}
                   >
-                    <span>✎</span>
+                    <DetailSidebarIcon name="edit" />
                     {isWanted
                       ? "ویرایش درخواست"
                       : "ویرایش آگهی"}
@@ -1736,7 +1735,7 @@ function ParkingDetails({
                     }
                     disabled={deleting}
                   >
-                    <span>⌫</span>
+                    <DetailSidebarIcon name="trash" />
 
                     {deleting
                       ? "در حال حذف..."
@@ -1744,6 +1743,7 @@ function ParkingDetails({
                         ? "حذف درخواست"
                         : "حذف آگهی"}
                   </button>
+                  </div>
                 </div>
               )}
 
@@ -1751,7 +1751,7 @@ function ParkingDetails({
                 user &&
                 !isOwner && (
                   <div className="parking-owner-note">
-                    <span>ℹ</span>
+                    <DetailSidebarIcon name="info" />
 
                     <p>
                       {isWanted

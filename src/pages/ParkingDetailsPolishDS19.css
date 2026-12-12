@@ -1,0 +1,42 @@
+/* DS19: visual polish only; keep DS18 layout and all DS12 responsive placements. */
+.parking-details-page {
+  --ds18-dark: #193830;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__row + .parking-details-shop-money__row {
+  border-top-color: #40594f !important;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price .parking-details-shop-money__label {
+  color: #d3e2da !important;
+}
+.parking-details-page .parking-details-price-placement .parking-details-hero__price > small {
+  color: #c8d9d1 !important;
+}
+.parking-details-page .parking-details-hero__content .fj-vr-badges .fj-vr-badges__hint {
+  color: #d3e2da !important;
+  font-size: .75rem !important;
+  line-height: 1.65;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.parking-details-page .parking-details-decision .parking-contact-card__own-method {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  border-top: 1px solid var(--ds18-line);
+  padding-top: 10px;
+  color: var(--ds18-muted);
+  font-size: .75rem;
+  line-height: 1.65;
+  min-width: 0;
+}
+.parking-details-page .parking-details-decision .parking-contact-card__own-method p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.parking-details-page .parking-details-decision .parking-contact-card__own-method .parking-sidebar-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  margin-top: 2px;
+}
