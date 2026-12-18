@@ -1,0 +1,21 @@
+.sm03-ui-preview { box-sizing:border-box; max-width:1240px; margin:24px auto; padding:16px; color:#193830; font-family:inherit; line-height:1.8; }
+.sm03-ui-preview *, .sm03-ui-preview *::before, .sm03-ui-preview *::after {box-sizing:border-box;}
+.sm03-ui-preview .sm03-ui-preview__hero {display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:clamp(20px,4vw,48px);background:#193830;color:#fff;border-radius:26px;padding:clamp(18px,4vw,48px);}
+.sm03-ui-preview h1 {font-size:clamp(27px,4vw,44px);line-height:1.5;margin:12px 0;}
+.sm03-ui-preview h2 {font-size:23px;margin:0 0 8px;}
+.sm03-ui-preview small {color:#c6ded1;}
+.sm03-ui-preview form {display:grid;gap:12px;background:#fff;color:#193830;padding:clamp(16px,3vw,26px);border-radius:18px;min-width:0;}
+.sm03-ui-preview label {font-size:19px;font-weight:700;}
+.sm03-ui-preview textarea {width:100%;min-width:0;min-height:110px;resize:vertical;border:1px solid #b9c9bf;border-radius:12px;padding:12px;background:#f4f7f4;color:#193830;font:inherit;}
+.sm03-ui-preview form p,.sm03-ui-preview__result p {margin:0;color:#52665d;font-size:14px;}
+.sm03-ui-preview button {font:inherit;font-weight:700;min-height:44px;background:#b7470c;color:#fff;border:0;border-radius:10px;padding:10px;cursor:pointer;}
+.sm03-ui-preview button:disabled {opacity:.65;cursor:default;}
+.sm03-ui-preview button:focus-visible,.sm03-ui-preview textarea:focus-visible {outline:3px solid #26815b;outline-offset:3px;}
+.sm03-ui-preview .sm03-ui-preview__cancel {background:#e8eeea;color:#193830;}
+.sm03-ui-preview .sm03-ui-preview__result {margin-top:20px;border:1px solid #dce5df;border-radius:18px;padding:clamp(16px,3vw,28px);background:#fff;}
+.sm03-ui-preview .sm03-ui-preview__counts {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0;}
+.sm03-ui-preview__counts>div {display:grid;gap:5px;padding:12px;border:1px solid #dce5df;border-radius:12px;background:#f4f7f4;min-width:0;overflow-wrap:anywhere;}
+.sm03-ui-preview__counts strong {font-size:27px;color:#193830;}
+.sm03-ui-preview__counts span {font-size:13px;color:#52665d;}
+@media(max-width:760px){.sm03-ui-preview .sm03-ui-preview__hero{grid-template-columns:minmax(0,1fr);}.sm03-ui-preview .sm03-ui-preview__counts{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:360px){.sm03-ui-preview .sm03-ui-preview__counts{grid-template-columns:minmax(0,1fr);}}
