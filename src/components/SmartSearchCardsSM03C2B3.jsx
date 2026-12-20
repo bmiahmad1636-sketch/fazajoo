@@ -114,3 +114,6 @@ export default function CardsPreview({sessionKey,createSession,request}) {
   if (!sessionKey || typeof createSession!=='function' || typeof request!=='function') return null;
   return <CardForm key={sessionKey} request={request} createSession={createSession}/>;
 }
+
+// The independent ranking preview reuses the same non-interactive card.
+export {Space};

@@ -202,3 +202,7 @@ function createCardsRouter({Router,requireAuth,pool,enabled=false,mediaOrigin=nu
 }
 
 module.exports={createCardsRouter};
+
+// Share the exact card projection and authorization query with the isolated ranked route.
+module.exports.createRankedCardsRouter = options =>
+  require('./smartSearchRankedSM03C2B5.cjs').createRankedRouter(options,{parseInput,project,CARD_SQL});
