@@ -208,3 +208,20 @@ test('B5 transport sends only text and opaque cursor locally and rejects stale r
   assert.equal(seen[0][1].cache,'no-store');assert.equal(seen[0][1].redirect,'error');
   const late=request(rawText);token='other';assert.equal((await late).kind,'auth');
 });
+
+test('candidate rejects edits without a timestamp update and fresh card policy is checked',async()=>{
+ const rows=list(163), f=fixture(rows);const query={...instant,rawText:'پارکینگ در تهران حدود ۱۶۳ متر'};
+ let first=await result(f.run,query);
+ rows[156].area='1';
+ assert.equal((await f.run({...query,cursor:first.next})).code,409);
+ rows[156].area='157';first=await result(f.run,query);
+ rows.splice(156,1);
+ assert.equal((await f.run({...query,cursor:first.next})).code,409);
+});
+test('candidate rereads permissions after a cached evaluation',async()=>{
+ let block=false;
+ const f=fixture(list(40),{permit:rows=>block?[]:rows});
+ const first=await result(f.run);block=true;
+ const res=await f.run({...instant,cursor:first.next});assert.equal(res.code,503);
+ assert.equal(res.body.cards,undefined);
+});

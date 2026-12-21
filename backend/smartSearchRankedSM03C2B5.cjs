@@ -1,6 +1,6 @@
 'use strict';
 // B5 is composed ONLY by the local QA host. The B3 route keeps its original contract.
-const {randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
+const {createHash,randomBytes,createHmac,timingSafeEqual}=require('node:crypto');
 const {performance}=require('node:perf_hooks');
 const {setImmediate:yieldToIO}=require('node:timers/promises');
 const {inspectSmartSearchPreviewBatch:inspect,planSmartSearchPreviewRead:plan}=
@@ -84,7 +84,7 @@ function cursors(){
 const response=(state,data={})=>({version:'SM03C2B5.1',state,eligible:false,autoNotify:false,rankIndex:null,
   cards:[],total:0,page:1,previous:null,next:null,...data});
 
-async function evaluate({query,viewer,request,position,secret,tick,project,CARD_SQL,mediaOrigin,approvedPixels}){
+async function evaluate({query,viewer,request,position,secret,memo,context,tick,project,CARD_SQL,mediaOrigin,approvedPixels}){
   let text=request.rawText;
   if(request.mode==='saved'){
     const {rows}=await query(savedSql,[request.searchId,viewer]);
@@ -100,6 +100,10 @@ async function evaluate({query,viewer,request,position,secret,tick,project,CARD_
   const {category,area}=intent.criteria;
   const direction=position?.direction??1, page=position?.page??1, anchor=position?.anchor;
   const hash=createHmac('sha256',secret).update(JSON.stringify([viewer,text]));
+  const cacheKey=binder(secret,context,text);
+  const old=position ? memo.get(cacheKey) : undefined;
+  const reusable=old && old.until>performance.now() ? old.windows : null;
+  const windows=new Map();
   const best=[];
   let after=null,total=0;
   for(;;) {
@@ -111,24 +115,30 @@ async function evaluate({query,viewer,request,position,secret,tick,project,CARD_
         && row.category===category && row.status==='active' && row.listing_type==='offer' && row.legal_hold===false);
       after=row.id;
     }
-    for(let i=0;i<rows.length;i+=BATCH){
-      tick();
-      const part=rows.slice(i,i+BATCH);
-      const scored=await inspect({viewerId:viewer,offerIds:part.map(r=>r.id),rawText:text,rows:part});
-      check(allowed(scored) && scored.results.length===part.length);
-      for(const [index,result] of scored.results.entries()){
-        const row=part[index];
-        check(allowed(result) && result.offerId===row.id);
-        if(result.status!=='matches_stated_filters'){
-          check(['needs_review','incompatible','excluded'].includes(result.status));
-          continue;
+    const signature=windowSignature(rows);
+    let ranks=signature && reusable?.get(signature);
+    if(!ranks){
+      ranks=[];
+      for(let i=0;i<rows.length;i+=BATCH){
+        tick();
+        const part=rows.slice(i,i+BATCH);
+        const scored=await inspect({viewerId:viewer,offerIds:part.map(r=>r.id),rawText:text,rows:part});
+        check(allowed(scored) && scored.results.length===part.length);
+        for(const [index,result] of scored.results.entries()){
+          const row=part[index];
+          check(allowed(result) && result.offerId===row.id);
+          if(result.status==='matches_stated_filters'){
+            ranks.push({...rankOf(row,result,area.target),revision:String(row.revision)});
+          }else check(['needs_review','incompatible','excluded'].includes(result.status));
         }
-        const rank=rankOf(row,result,area.target);
-        hash.update(JSON.stringify([rank.id,rank.owner,rank.hits,rank.gap,rank.born,String(row.revision)]));
-        total++;
-        if(!anchor || compare(rank,anchor)*direction>0)insert(best,rank,direction);
+        await yieldToIO();
       }
-      await yieldToIO();
+    }else await yieldToIO();
+    if(signature && windows.size<128)windows.set(signature,ranks);
+    for(const rank of ranks){
+      hash.update(JSON.stringify([rank.id,rank.owner,rank.hits,rank.gap,rank.born,rank.revision]));
+      total++;
+      if(!anchor || compare(rank,anchor)*direction>0)insert(best,rank,direction);
     }
     if(rows.length<WINDOW)break;
   }
@@ -157,7 +167,7 @@ async function evaluate({query,viewer,request,position,secret,tick,project,CARD_
     const card=await project({...row,city:intent.criteria.city},auth,mediaOrigin,approvedPixels);
     check(card);cards.push(card);
   }
-  return {revision,page,total,best,cards};
+  return {revision,page,total,best,cards,windows,cacheKey};
 }
 
 async function transaction(pool,params) {
@@ -180,6 +190,17 @@ async function transaction(pool,params) {
     throw e;
   }finally{client.release(discard);}
 }
+// Only database-selected inputs enter this digest, in native UUID order.
+function windowSignature(rows){
+  if(!rows.length)return null;
+  const digest=createHash('sha256');
+  for(const row of rows){
+    const encoded=JSON.stringify(row);
+    if(encoded.length>65536)return null;
+    digest.update(encoded).update('\n');
+  }
+  return digest.digest('hex');
+}
 function createRankedRouter({Router,requireAuth,pool,enabled=false,mediaOrigin=null,
   approvedPixels=null,budgetMs=7000}={},tools) {
   check(typeof Router==='function' && typeof requireAuth==='function');
@@ -190,6 +211,7 @@ function createRankedRouter({Router,requireAuth,pool,enabled=false,mediaOrigin=n
   }
   check(Number.isInteger(budgetMs) && budgetMs>=1 && budgetMs<=10000);
   const router=Router(),tokens=cursors(),active=new Set(),secret=randomBytes(32);
+  const memo=new Map();
   router.post('/ranked',(req,res,next)=>{
     res.set('Cache-Control','no-store');
     if(enabled!==true||req.socket?.remoteAddress!=='127.0.0.1')return res.status(404).json({code:'PREVIEW_DISABLED'});
@@ -211,13 +233,18 @@ function createRankedRouter({Router,requireAuth,pool,enabled=false,mediaOrigin=n
     const tick=()=>check(!req.aborted && !res.destroyed && performance.now()<deadline);
     active.add(viewer);
     try {
-      const result=await transaction(pool,{viewer,request:input,position,secret,tick,
+      const result=await transaction(pool,{viewer,request:input,position,secret,tick,memo,context:binding,
         mediaOrigin,approvedPixels,project:tools.project,CARD_SQL:tools.CARD_SQL});
       tick();
       if(result.error==='saved-unavailable')return error(404,'SAVED_UNAVAILABLE');
       if(result.error==='changed')return error(409,'RESTART_SEARCH');
       if(result.error)return res.status(200).json(response(result.error));
       const {revision,total,page,best,cards}=result;
+      if(result.windows && total>PAGE){
+        memo.delete(result.cacheKey);
+        while(memo.size>=4)memo.delete(memo.keys().next().value);
+        memo.set(result.cacheKey,{windows:result.windows,until:performance.now()+TTL});
+      }
       const previous=page>1 ? tokens.put(binding,revision,best[0],-1,page-1):null;
       const next=page*PAGE<total ? tokens.put(binding,revision,best.at(-1),1,page+1):null;
       return res.status(200).json(response('complete',{cards,page,total,previous,next}));
