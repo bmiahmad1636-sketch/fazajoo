@@ -1,6 +1,6 @@
 // Details UI is only a preview; server still checks on creation and first send.
-export function requiresWorkPreview(user, listing) {
-  return user?.accountType === "agent" && (listing?.listingType === "wanted" || listing?.ownerIsApprovedAgent === true) && listing?.status === "active" && Boolean(user.uid || user.id) && (user.uid || user.id) !== listing.ownerId;
+export function requiresWorkPreview(user, listing, context = null) {
+  return user?.accountType === "agent" && (listing?.listingType === "wanted" || listing?.ownerIsApprovedAgent === true || (context === "agency" && listing?.listingType === "offer")) && listing?.status === "active" && Boolean(user.uid || user.id) && (user.uid || user.id) !== listing.ownerId;
 }
 export function compatibleSearchPath(listing) {
   const params = new URLSearchParams({ listingType: "offer" });

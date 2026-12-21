@@ -2,6 +2,9 @@ const { randomUUID } = require("crypto");
 const { pool } = require("../db/pool");
 const { assertEligibleNetworkPair } = require("./networkMatchME04.cjs");
 
+const { canContactBothOwners } = require("../middleware/chatRateLimit.middleware");
+const { lockParticipants, assertNetworkContact } = require("./networkContactME05.cjs");
+
 let schemaReady = false;
 
 async function ensureNetworkOpportunitySchema() {
@@ -95,6 +98,7 @@ async function getNetworkQuota(userId) {
     const row = quota.rows[0];
     return {
       matchingVersion: "ME04",
+      contactGuard: "ME05",
       freeRemaining: Number(row.free_remaining || 0),
       paidRemaining: Number(row.paid_remaining || 0),
       totalRemaining: Number(row.free_remaining || 0) + Number(row.paid_remaining || 0),
@@ -115,6 +119,8 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
 
   try {
     await client.query("BEGIN");
+    await client.query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED");
+    const locked = await lockParticipants(client, userId, requestSpaceId, offerSpaceId);
     await assertApprovedAgent(client, userId, true);
     await ensureCreditRow(client, userId);
 
@@ -230,6 +236,15 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
       const error = new Error("سهمیه فرصت‌های شبکه شما تمام شده است.");
       error.status = 402;
       throw error;
+    }
+
+    // Successful retries above return a receipt only. Only a new debit needs
+    // the prospective two-sided contact check. Failure rolls back the entire pair.
+    const starts = await assertNetworkContact(client, locked, userId, requestSpace, offerSpace);
+    if (!await canContactBothOwners(userId, starts)) {
+      throw Object.assign(new Error("محدودیت موقت گفتگو برقرار است. سهمیه‌ای کسر نشد. یک دقیقه دیگر تلاش کنید."), {
+        status: 409, code: "NETWORK_CONTACT_UNAVAILABLE"
+      });
     }
 
     await client.query(

@@ -183,6 +183,9 @@ router.post("/network/unlock", async (req, res) => {
       });
     }
 
+    // Initialize before leasing the transaction client, using the chat routes' schema.
+    await require("../controllers/chats.controller").ensureChatSchema();
+    await require("../services/trustSafety.service").ensureTrustSafetySchema();
     const result = await unlockNetworkOpportunity(
       req.user.id,
       requestSpaceId,
@@ -197,10 +200,15 @@ router.post("/network/unlock", async (req, res) => {
       quota,
     });
   } catch (error) {
-    console.error("agency network unlock error:", error);
-    return res.status(error.status || 500).json({
-      ok: false,
-      message: error.message || "دریافت فرصت شبکه انجام نشد.",
+    if (error.code === "NETWORK_CONTACT_UNAVAILABLE") {
+      return res.status(409).json({ ok: false, code: error.code, message: error.message });
+    }
+    if ([400,402,403,409].includes(error.status)) {
+      return res.status(error.status).json({ ok: false, message: error.message });
+    }
+    console.error("agency network unlock error", error.code || "unknown");
+    return res.status(503).json({
+      ok: false, message: "وضعیت فرصت قابل تأیید نیست. سهمیه و فهرست را دوباره بررسی کنید.",
     });
   }
 });

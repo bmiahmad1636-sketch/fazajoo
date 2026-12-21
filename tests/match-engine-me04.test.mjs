@@ -73,6 +73,11 @@ const servicePath=require.resolve('../backend/src/services/networkOpportunity.se
 function transaction({request=sql(r),offer=sql(o),already=false,repeated=false,count=0,free=2,paid=1,failInsert=false,approved=true}={}){
  const events=[];let reads=0;const result=(rows=[])=>({rows,rowCount:rows.length});
  const client={async query(q){q=String(q).replace(/\s+/g,' ').trim();events.push(q);
+ if(q==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return result();
+ if(q.startsWith('SELECT id FROM users WHERE id=$1 OR'))return result([{id:'agent'},{id:request.owner_id},{id:offer.owner_id}]);
+ if(q.startsWith('SELECT global_chat_mode'))return result([{global_chat_mode:'active'}]);
+ if(q.includes(' AS contact_clear'))return result([{contact_clear:true}]);
+ if(q.startsWith('SELECT c.space_id'))return result();
  if(q==='BEGIN'||q==='COMMIT'||q==='ROLLBACK')return result();
  if(q.startsWith('SELECT id, account_type'))return result([{id:'agent',account_type:'agent',agency_status:approved?'approved':'rejected',is_active:true}]);
  if(q.startsWith('INSERT INTO agency_network_credits'))return result();

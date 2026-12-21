@@ -36,6 +36,7 @@ import {
   Link,
   useNavigate,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import { deleteSpace, getSpaceContact } from "../services/spaceService";
@@ -177,7 +178,8 @@ function ParkingDetails({
     );
   }, [parkings, id]);
 
-  const needsWorkPreview = requiresWorkPreview(user, parking);
+  const [contactParams] = useSearchParams();
+  const needsWorkPreview = requiresWorkPreview(user, parking, contactParams.get("contact"));
   const previewKey = needsWorkPreview ? JSON.stringify([parking.id,user.uid || user.id,user.agencyStatus,parking.agencyNetworkConsent,parking.status,parking.ownerIsApprovedAgent,parking.ownerId]) : "";
   const [workPreview, setWorkPreview] = useState(null);
   const currentPreview = workPreview?.key === previewKey ? workPreview : null;
