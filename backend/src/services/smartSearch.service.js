@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const { query } = require("../db/pool");
+const { pool, query } = require("../db/pool");
 
 let schemaPromise = null;
 
@@ -16,6 +16,7 @@ function ensureSmartSearchSchema() {
           is_active BOOLEAN NOT NULL DEFAULT TRUE,
           best_seen_score INTEGER NOT NULL DEFAULT 0,
           last_notified_at TIMESTAMPTZ,
+          notify_after TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
@@ -34,7 +35,8 @@ function ensureSmartSearchSchema() {
       await query(`
         CREATE TABLE IF NOT EXISTS smart_search_notifications (
           id UUID PRIMARY KEY,
-          smart_search_id UUID NOT NULL REFERENCES smart_searches(id) ON DELETE CASCADE,
+          smart_search_id UUID REFERENCES smart_searches(id) ON DELETE SET NULL,
+          shared_delivery BOOLEAN NOT NULL DEFAULT TRUE,
           user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           space_id UUID NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
           match_score INTEGER NOT NULL CHECK (match_score BETWEEN 0 AND 100),
@@ -53,6 +55,25 @@ function ensureSmartSearchSchema() {
         CREATE INDEX IF NOT EXISTS idx_smart_notifications_user_read
         ON smart_search_notifications(user_id, is_read, created_at DESC)
       `);
+      // Fail closed on a pre-B15 schema. Migration is an explicit offline step.
+      await query(`SELECT shared_delivery FROM smart_search_notifications LIMIT 0`);
+      await query(`-- Old rows keep all fields. Only deliveries from B15 participate in this index.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_smart_shared_delivery
+  ON smart_search_notifications(user_id, space_id) WHERE shared_delivery;
+CREATE INDEX IF NOT EXISTS idx_smart_legacy_delivery
+  ON smart_search_notifications(user_id, space_id) WHERE NOT shared_delivery;
+
+-- A search can be removed without erasing another search's delivery.
+CREATE TABLE IF NOT EXISTS smart_search_notice_matches (
+  notification_id UUID NOT NULL REFERENCES smart_search_notifications(id) ON DELETE CASCADE,
+  smart_search_id UUID NOT NULL REFERENCES smart_searches(id) ON DELETE CASCADE,
+  match_score INTEGER NOT NULL CHECK (match_score BETWEEN 0 AND 100),
+  reasons JSONB NOT NULL,
+  PRIMARY KEY (smart_search_id, notification_id)
+);
+CREATE INDEX IF NOT EXISTS idx_smart_matches_notification
+  ON smart_search_notice_matches(notification_id);
+`);
     })().catch((error) => {
       schemaPromise = null;
       throw error;
@@ -283,161 +304,228 @@ function scoreSmartCriteria(criteria = {}, offer = {}, rawText = "") {
   return { score, reasons: [...new Set(reasons)], eligible: true };
 }
 
+// Both entry points evaluate the saved text against a fresh SQL row. The
+// preview decides stated filters only. Consent, visibility and the persisted
+// notification threshold are separate requirements for sending an alert.
+const offerFields = `
+  s.id, s.owner_id, s.listing_type, s.category, s.status, s.city, s.area,
+  s.price, s.price_type, s.residential_details, s.villa_details, s.garden_details,
+  s.shop_details, s.space_attributes, s.legal_hold, s.xmin::text AS revision`;
+
+const visiblePair = `
+  ss.is_active IS TRUE AND s.owner_id <> ss.user_id
+  AND s.status='active' AND s.listing_type='offer' AND s.legal_hold IS FALSE
+  AND EXISTS (SELECT 1 FROM users WHERE id=s.owner_id AND is_active IS TRUE)
+  AND EXISTS (SELECT 1 FROM users WHERE id=ss.user_id AND is_active IS TRUE)
+  AND NOT EXISTS (
+    SELECT 1 FROM user_blocks b
+    WHERE (b.blocker_id=ss.user_id AND b.blocked_id=s.owner_id)
+       OR (b.blocker_id=s.owner_id AND b.blocked_id=ss.user_id)
+  )`;
+
+// Notification-only condition. Keep catalog results and previous notices intact.
+// Compare in SQL so microseconds are never lost in a JS Date conversion.
+const newForFollow = "s.created_at > ss.notify_after";
+// Never resurrect a historical delivery, including read or archived notices.
+// For new shared alerts a later match still needs its own association.
+const unreported = `NOT EXISTS (
+  SELECT 1 FROM smart_search_notifications n
+  WHERE n.user_id=ss.user_id AND n.space_id=s.id AND NOT n.shared_delivery
+) AND NOT EXISTS (
+  SELECT 1 FROM smart_search_notifications n
+  JOIN smart_search_notice_matches link ON link.notification_id=n.id
+  WHERE n.user_id=ss.user_id AND n.space_id=s.id AND n.shared_delivery
+    AND link.smart_search_id=ss.id
+)`;
+
+async function prepareFollow(saved) {
+  const { prepareRowCheck } = await import("./smartSearchRows.mjs");
+  const checker = prepareRowCheck(saved.raw_text);
+  if (!checker.ready) return null;
+  const criteria = { ...saved.criteria, category: checker.category, city: checker.city };
+  function assess(row) {
+    if (row.category !== checker.category) return null;
+    const result = checker.inspect(row, saved.user_id);
+    if (result.offerId !== row.id || result.status !== "matches_stated_filters") return null;
+    const scored = scoreSmartCriteria(criteria, row, saved.raw_text);
+    if (!scored.eligible || scored.score < saved.threshold) return null;
+    return {
+      id: crypto.randomUUID(), space_id: row.id, revision: row.revision,
+      score: scored.score, reasons: scored.reasons
+    };
+  }
+  return {category: checker.category, assess};
+}
+
+// Recheck consent, request, offer revision and visibility at write time.
+// A concurrent pause/edit or an already delivered pair must not advance stats.
+const checkedMatches = `
+  WITH current_search AS (
+    SELECT * FROM smart_searches
+    WHERE id=$1 AND user_id=$2 AND raw_text=$3 AND criteria=$4::jsonb
+      AND threshold=$5 AND is_active IS TRUE
+    FOR UPDATE
+  ), checked AS (
+    SELECT m.id, ss.id AS search_id, ss.user_id, s.id AS space_id, m.score, m.reasons
+    FROM current_search ss
+    CROSS JOIN jsonb_to_recordset($6::jsonb)
+      AS m(id uuid, space_id uuid, revision text, score integer, reasons jsonb)
+    JOIN spaces s ON s.id=m.space_id AND s.xmin::text=m.revision
+    WHERE m.score >= ss.threshold AND ${visiblePair} AND ${newForFollow}
+    ORDER BY s.id FOR SHARE OF s
+  )`;
+
+// One statement for the direct and reconciliation paths. The partial unique
+// index serializes competing inserts even when neither sees the other yet.
+// Do not reset the original id, creation time, read flag or archive fields.
+const deliver = `${checkedMatches}, notices AS (
+    INSERT INTO smart_search_notifications AS n
+      (id, smart_search_id, user_id, space_id, match_score, reasons, shared_delivery)
+    SELECT id, search_id, user_id, space_id, score, reasons, TRUE
+    FROM checked ORDER BY space_id
+    ON CONFLICT (user_id, space_id) WHERE shared_delivery DO UPDATE
+    SET match_score=GREATEST(n.match_score, EXCLUDED.match_score),
+        reasons=CASE WHEN EXCLUDED.match_score>n.match_score THEN EXCLUDED.reasons ELSE n.reasons END
+    RETURNING id, user_id, space_id
+  ), delivered AS (
+    INSERT INTO smart_search_notice_matches
+      (notification_id, smart_search_id, match_score, reasons)
+    SELECT n.id, c.search_id, c.score, c.reasons FROM notices n
+    JOIN checked c USING (user_id, space_id)
+    ON CONFLICT (smart_search_id, notification_id) DO NOTHING
+    RETURNING match_score
+  )
+  UPDATE smart_searches
+  SET best_seen_score=GREATEST(best_seen_score, (SELECT max(match_score) FROM delivered)),
+      last_notified_at=NOW(), last_checked_at=NOW(), updated_at=NOW()
+  WHERE id=$1 AND EXISTS (SELECT 1 FROM delivered)`;
+
+function deliveryValues(saved, matches) {
+  return [saved.id, saved.user_id, saved.raw_text, JSON.stringify(saved.criteria),
+    saved.threshold, JSON.stringify(matches)];
+}
+
+// Read-only snapshot. For saved cards take the identity and all criteria from
+// the logged-in owner's saved row. Never take a saved id or user id from JSON.
+async function matchingCards(saved, isSaved) {
+  if (isSaved && !saved.is_active) return { ready: false, cards: [], total: 0 };
+  const follow = await prepareFollow(saved);
+  if (!follow) return { ready: false, cards: [], total: 0 };
+  const limit = isSaved ? 3 : 12;
+  const cards = [];
+  let total = 0;
+  const source = isSaved
+    ? "SELECT user_id, is_active FROM smart_searches WHERE user_id=$1 AND id=$3 AND raw_text=$4 AND criteria=$5::jsonb AND threshold=$6"
+    : "SELECT $1::uuid AS user_id, TRUE AS is_active";
+  const params = [saved.user_id, follow.category];
+  if (isSaved) params.push(saved.id, saved.raw_text, JSON.stringify(saved.criteria), saved.threshold);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '5000ms'");
+    await client.query(
+      `DECLARE candidates NO SCROLL CURSOR FOR
+       SELECT ${offerFields}, s.title FROM spaces s CROSS JOIN (${source}) ss
+       WHERE s.category=$2 AND ${visiblePair} ORDER BY s.created_at DESC,s.id`, params);
+    for (;;) {
+      const {rows} = await client.query("FETCH 100 FROM candidates");
+      for (const row of rows) {
+        const hit = follow.assess(row);
+        if (!hit) continue;
+        total++;
+        if (cards.length === limit && hit.score <= cards.at(-1).score) continue;
+        const offer = isSaved ? {id:row.id, title:row.title, area:row.area, city:row.city} : {id:row.id};
+        cards.push({offer, score:hit.score, reasons:hit.reasons});
+        cards.sort((a,b) => b.score - a.score);
+        if (cards.length > limit) cards.pop();
+      }
+      if (rows.length < 100) break;
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+  return {ready:true, cards, total};
+}
+
 async function createNotificationsForNewOffer(offer, ownerId) {
   try {
-    await ensureSmartSearchSchema();
-    if (!offer || (offer.listingType || offer.listing_type || "offer") === "wanted") return;
+    if (!offer?.id || !ownerId || (offer.listingType || offer.listing_type) === "wanted") return;
     if (offer.status && offer.status !== "active") return;
-
-    const searches = await query(
-      `SELECT id, user_id, raw_text, criteria, threshold, best_seen_score
-       FROM smart_searches
-       WHERE is_active = TRUE
-         AND user_id <> $1`,
-      [ownerId]
-    );
-
-    for (const saved of searches.rows) {
-      const effectiveCriteria = withInferredCategory(saved.criteria || {}, saved.raw_text || "");
-      const result = scoreSmartCriteria(effectiveCriteria, offer, saved.raw_text || "");
-
-      await query(
-        `UPDATE smart_searches SET last_checked_at=NOW(), updated_at=NOW() WHERE id=$1`,
-        [saved.id]
+    await ensureSmartSearchSchema();
+    let cursor = null;
+    for (;;) {
+      const { rows } = await query(
+        `SELECT ss.id AS search_id, ss.user_id, ss.raw_text, ss.criteria, ss.threshold, ${offerFields}
+         FROM smart_searches ss CROSS JOIN spaces s
+         WHERE s.id=$1 AND s.owner_id=$2 AND ($3::uuid IS NULL OR ss.id>$3)
+           AND ${visiblePair} AND ${newForFollow} AND ${unreported}
+         ORDER BY ss.id LIMIT 40`, [offer.id, ownerId, cursor]
       );
-      if (!result.eligible || result.score < Number(saved.threshold || 70)) continue;
-
-      const notificationId = crypto.randomUUID();
-      const inserted = await query(
-        `INSERT INTO smart_search_notifications
-          (id, smart_search_id, user_id, space_id, match_score, reasons)
-         VALUES ($1,$2,$3,$4,$5,$6::jsonb)
-         ON CONFLICT (smart_search_id, space_id) DO NOTHING
-         RETURNING id`,
-        [
-          notificationId,
-          saved.id,
-          saved.user_id,
-          offer.id,
-          result.score,
-          JSON.stringify(result.reasons),
-        ]
-      );
-
-      if (inserted.rowCount) {
+      const checked = [];
+      for (const {search_id, user_id, raw_text, criteria, threshold, ...row} of rows) {
+        const saved = {id:search_id, user_id, raw_text, criteria, threshold};
+        const follow = await prepareFollow(saved);
+        const match = follow?.assess(row);
+        if (!match) {
+          checked.push({id:search_id, raw_text, criteria});
+          continue;
+        }
+        await query(deliver, deliveryValues(saved, [match]));
+      }
+      if (checked.length) {
         await query(
-          `UPDATE smart_searches
-           SET best_seen_score = GREATEST(best_seen_score, $2),
-               last_notified_at = NOW(),
-               updated_at = NOW()
-           WHERE id = $1`,
-          [saved.id, result.score]
+          `UPDATE smart_searches ss SET last_checked_at=NOW(), updated_at=NOW()
+           FROM jsonb_to_recordset($1::jsonb) AS c(id uuid, raw_text text, criteria jsonb)
+           WHERE ss.id=c.id AND ss.raw_text=c.raw_text AND ss.criteria=c.criteria AND ss.is_active IS TRUE`,
+          [JSON.stringify(checked)]
         );
       }
+      if (rows.length < 40) break;
+      cursor = rows.at(-1).search_id;
     }
   } catch (error) {
-    // ثبت آگهی نباید به خاطر اعلان هوشمند شکست بخورد.
-    console.error("Smart search notification error:", error);
+    console.error("Smart search notification error:", error.code || error.name);
   }
 }
 
-
 async function reconcileSmartSearchNotificationsForUser(userId) {
   await ensureSmartSearchSchema();
-
-  const searches = await query(
-    `SELECT id, user_id, raw_text, criteria, threshold, best_seen_score
-     FROM smart_searches
-     WHERE user_id=$1 AND is_active=TRUE`,
-    [userId]
+  const { rows: searches } = await query(
+    `SELECT id, user_id, raw_text, criteria, threshold FROM smart_searches
+     WHERE user_id=$1 AND is_active IS TRUE ORDER BY id`, [userId]
   );
-
-  if (!searches.rows.length) return;
-
-  const offers = await query(
-    `SELECT id, listing_type, category, status, title, city, area, price,
-            residential_details, villa_details, owner_id
-     FROM spaces
-     WHERE status='active'
-       AND COALESCE(listing_type, 'offer') <> 'wanted'
-       AND owner_id <> $1
-     ORDER BY created_at DESC`,
-    [userId]
-  );
-
-  for (const saved of searches.rows) {
-    const originalCriteria = saved.criteria || {};
-    let effectiveCriteria = withInferredCategory(originalCriteria, saved.raw_text || "");
-
-    if (!normalizePlace(effectiveCriteria.city)) {
-      const inferredCity = inferCityFromRawText(saved.raw_text || "");
-      if (inferredCity) {
-        effectiveCriteria = { ...effectiveCriteria, city: inferredCity };
-      }
-    }
-
-    if (JSON.stringify(effectiveCriteria) !== JSON.stringify(originalCriteria)) {
-      await query(
-        `UPDATE smart_searches
-         SET criteria=$2::jsonb, updated_at=NOW()
-         WHERE id=$1`,
-        [saved.id, JSON.stringify(effectiveCriteria)]
+  for (const saved of searches) {
+    const follow = await prepareFollow(saved);
+    if (!follow) continue;
+    let cursor = null;
+    for (;;) {
+      const { rows } = await query(
+        `SELECT ${offerFields} FROM spaces s CROSS JOIN smart_searches ss
+         WHERE ss.id=$1 AND ss.user_id=$2 AND s.category=$4 AND ($3::uuid IS NULL OR s.id>$3)
+           AND ${visiblePair} AND ${newForFollow} AND ${unreported}
+         ORDER BY s.id LIMIT 20`, [saved.id, userId, cursor, follow.category]
       );
-    }
-
-    for (const row of offers.rows) {
-      const offer = {
-        id: row.id,
-        listingType: row.listing_type,
-        category: row.category,
-        status: row.status,
-        title: row.title,
-        city: row.city,
-        area: Number(row.area || 0),
-        price: row.price,
-        residentialDetails: row.residential_details || {},
-        villaDetails: row.villa_details || {},
-      };
-
-      const result = scoreSmartCriteria(effectiveCriteria, offer, saved.raw_text || "");
-
-      if (!result.eligible || result.score < Number(saved.threshold || 70)) continue;
-
-      const inserted = await query(
-        `INSERT INTO smart_search_notifications
-          (id, smart_search_id, user_id, space_id, match_score, reasons)
-         VALUES ($1,$2,$3,$4,$5,$6::jsonb)
-         ON CONFLICT (smart_search_id, space_id) DO NOTHING
-         RETURNING id`,
-        [
-          crypto.randomUUID(),
-          saved.id,
-          saved.user_id,
-          offer.id,
-          result.score,
-          JSON.stringify(result.reasons),
-        ]
-      );
-
-      if (inserted.rowCount) {
-        await query(
-          `UPDATE smart_searches
-           SET best_seen_score=GREATEST(best_seen_score,$2),
-               last_notified_at=NOW(), updated_at=NOW()
-           WHERE id=$1`,
-          [saved.id, result.score]
-        );
+      const matches = rows.map(follow.assess).filter(Boolean);
+      if (matches.length) {
+        await query(deliver, deliveryValues(saved, matches));
       }
+      if (rows.length < 20) break;
+      cursor = rows.at(-1).id;
     }
-
     await query(
-      `UPDATE smart_searches SET last_checked_at=NOW(), updated_at=NOW() WHERE id=$1`,
-      [saved.id]
+      `UPDATE smart_searches SET last_checked_at=NOW(), updated_at=NOW()
+       WHERE id=$1 AND user_id=$2 AND is_active IS TRUE AND raw_text=$3 AND criteria=$4::jsonb`,
+      [saved.id, userId, saved.raw_text, JSON.stringify(saved.criteria)]
     );
   }
 }
 
 module.exports = {
+  matchingCards,
   ensureSmartSearchSchema,
   scoreSmartCriteria,
   createNotificationsForNewOffer,

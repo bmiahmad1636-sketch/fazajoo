@@ -124,3 +124,14 @@ function evaluateParsed(intent,raw,viewerId){
 }
 // Raw text is parsed internally. Never accept caller-supplied "confirmed" criteria.
 export function inspectSmartSearchOfferSM03B(text,offer,{viewerId}={}){return evaluateParsed(parsePersianSearchSM03A(text),offer,viewerId);}
+
+// Parse one server-supplied query once per scan, keeping the parsed intent private.
+export function compileSearchFilters(text) {
+  const intent = parsePersianSearchSM03A(text);
+  return {
+    ready: intent.status === 'ready_for_confirmation',
+    category: intent.criteria.category,
+    city: intent.criteria.city,
+    evaluate: (row, viewerId) => evaluateParsed(intent, row, viewerId)
+  };
+}

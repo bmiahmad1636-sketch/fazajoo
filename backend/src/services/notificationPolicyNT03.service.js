@@ -51,4 +51,13 @@ function lifecycle(kind, alias='n', p='p') {
   const expires = `(${start} + (p.${kind}_retention * INTERVAL '1 day'))`;
   return { archived, expires, expired: `(${archived} AND ${expires} <= NOW())` };
 }
-module.exports={defaults,validate,getPolicy,savePolicy,audit,ensurePolicy,lifecycle};
+// Pick one visible representative per listing BEFORE counting and paging.
+// Unread takes priority over read, then active over archived. Expired rows
+// cannot hide a valid older record. No legacy row is rewritten by this view.
+const smartLife = lifecycle("smart");
+const smartInbox = `SELECT DISTINCT ON (n.space_id) n.*
+  FROM smart_search_notifications n CROSS JOIN notification_policy_nt03 p
+  WHERE n.user_id=$1 AND p.id=1 AND NOT ${smartLife.expired}
+  ORDER BY n.space_id, n.is_read, ${smartLife.archived}, n.created_at DESC, n.id DESC`;
+
+module.exports={smartInbox,defaults,validate,getPolicy,savePolicy,audit,ensurePolicy,lifecycle};

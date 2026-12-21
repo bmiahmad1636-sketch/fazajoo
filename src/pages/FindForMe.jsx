@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
+import { getAuthToken } from "../services/authService";
 import ParkingCard from "../components/ParkingCard";
 import { normalizeText } from "../utils/matchingEngine";
 import {
   deleteSmartSearch,
   getSmartNotifications,
   getSmartSearches,
+  previewSmartSearch,
   markAllSmartNotificationsRead,
   saveSmartSearch,
   setSmartSearchActive,
   updateSmartSearch,
 } from "../services/smartSearchService";
 
+import { compileSearchFilters } from "../../shared/match-v2/search-evaluation-sm03b.mjs";
 import "./FindForMe.css";
+import "./FindForMeConsent.css";
 
 const ALERT_THRESHOLD = 70;
 
@@ -180,7 +184,7 @@ function getLastFindStorageKey(user) {
 }
 
 
-function buildMatches(request, parkings = []) {
+function buildMatches(request, parkings, filters) {
   if (!request) return [];
 
   const toComparableNumber = (value) => {
@@ -202,8 +206,8 @@ function buildMatches(request, parkings = []) {
     ) || 0
   );
 
-  // این تابع عمداً همان منطق امتیازدهی اعلان‌های بک‌اند را اجرا می‌کند.
-  // بنابراین یک آگهی در «اعلان‌ها» و «فضاجو برام پیدا کن» یک درصد خواهد داشت.
+  // Guest ranking is local and limited to the public catalog. Mandatory
+  // conditions are checked before applying the existing display score.
   const scoreLikeBackendNotification = (offer) => {
     const requestCategory = String(request.category || "other");
     const offerCategory = String(offer.category || "other");
@@ -273,6 +277,10 @@ function buildMatches(request, parkings = []) {
 
   return parkings
     .filter((offer) => (offer.listingType || "offer") !== "wanted" && (!offer.status || offer.status === "active"))
+    .filter(offer => {
+      try { return filters.evaluate(offer).status === "matches_stated_filters"; }
+      catch { return false; }
+    })
     .map(scoreLikeBackendNotification)
     .filter(Boolean)
     .filter((item) => item.eligible)
@@ -280,17 +288,24 @@ function buildMatches(request, parkings = []) {
     .slice(0, 12);
 }
 
-function FindForMe({ parkings = [], user = null }) {
+const EMPTY_CATALOG = [];
+
+function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
   const [text, setText] = useState("");
   const [submittedText, setSubmittedText] = useState("");
   const [savedSearches, setSavedSearches] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [savingAlert, setSavingAlert] = useState(false);
-  const [, setAlertMessage] = useState("");
+  const [alertMessage, setAlertMessage] = useState("");
   const [panelLoading, setPanelLoading] = useState(false);
   const [editingSearchId, setEditingSearchId] = useState(null);
-  const [autoFollowMessage, setAutoFollowMessage] = useState("");
+  const [sessionToken] = useState(() => getAuthToken());
+  const writePending = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [response, setResponse] = useState(null);
+  const [followedText, setFollowedText] = useState(null);
+  const panelVersion = useRef({ sequence: 0 });
   const [lastSubmissionKind, setLastSubmissionKind] = useState(null);
 
   const lastFindStorageKey = useMemo(() => getLastFindStorageKey(user), [user]);
@@ -299,7 +314,7 @@ function FindForMe({ parkings = [], user = null }) {
     if (!lastFindStorageKey) return;
     try {
       const saved = window.localStorage.getItem(lastFindStorageKey);
-      if (saved && saved.trim().length >= 4) {
+      if (saved && saved.trim().length >= 4 && saved.trim().length <= 1000) {
         // آخرین جستجو برای ادامه نتایج حفظ می‌شود، اما کادر ورود دوباره خالی باز می‌شود.
         setSubmittedText(saved.trim());
         setLastSubmissionKind("restore");
@@ -314,37 +329,49 @@ function FindForMe({ parkings = [], user = null }) {
     [submittedText, parkings]
   );
 
-  const matches = useMemo(
-    () => (parsed ? buildMatches(parsed.request, parkings) : []),
-    [parkings, parsed]
-  );
+  const filters = useMemo(() => submittedText ? compileSearchFilters(submittedText) : null, [submittedText]);
+  const viewer = Boolean(user);
+  const ready = filters?.ready === true;
+  const request = parsed?.request;
+  useEffect(() => {
+    if (!viewer || !ready || !request) return;
+    const controller = new AbortController();
+    const settle = value => {
+      if (!controller.signal.aborted) setResponse({attempt, request, ...value});
+    };
+    previewSmartSearch(submittedText, request, controller.signal)
+      .then(data => {
+        if (data?.ready !== true || !Array.isArray(data.cards)) throw new Error();
+        settle({cards:data.cards});
+      })
+      .catch(() => settle({error:true}));
+    return () => controller.abort();
+  }, [viewer, ready, submittedText, request, attempt]);
 
-  const groupedTrackings = useMemo(
-    () => savedSearches.map((search) => {
-      const criteria = search.criteria && typeof search.criteria === "object"
-        ? search.criteria
-        : parseNaturalRequest(search.rawText || "", parkings).request;
-      const results = buildMatches(criteria, parkings)
-        .filter((item) => item.score >= Number(search.threshold || ALERT_THRESHOLD));
-      return { search, results };
-    }),
-    [savedSearches, parkings]
-  );
-
+  const current = response?.request === request && response?.attempt === attempt ? response : null;
+  const pending = viewer && ready && !current;
+  const matches = useMemo(() => {
+    if (!ready || !request) return [];
+    if (!viewer) return buildMatches(request, parkings, filters);
+    const byId = new Map(parkings.map(offer => [offer.id, offer]));
+    return (current?.cards || []).flatMap(item => {
+      const offer = byId.get(item.offer.id);
+      if (!offer || offer.status !== "active" || offer.listingType !== "offer") return [];
+      // A catalog entry may have changed since loading. Never display an
+      // older conflicting offer just because its id survived the server scan.
+      if (filters.evaluate(offer, user?.id).status !== "matches_stated_filters") return [];
+      return [{...item,offer}];
+    });
+  }, [ready, request, viewer, current, parkings, filters, user?.id]);
+  const groupedTrackings = savedSearches.map(search => ({
+    search, results: search.preview?.cards || [], total: search.preview?.total || 0,
+  }));
+  const tracked = savedSearches.some(search => search.isActive &&
+    (search.rawText === submittedText || (followedText?.text === submittedText && followedText.id === search.id)));
 
   useEffect(() => {
-    if (!submittedText || !parsed || !user || lastSubmissionKind !== "search") return;
-
-    if (matches.length > 0) {
-      setAutoFollowMessage(
-        `${matches.length.toLocaleString("fa-IR")} آگهی پیدا شد؛ نتیجه‌ها از بیشترین درصد تطبیق مرتب شده‌اند.`
-      );
-    } else {
-      setAutoFollowMessage(
-        "فعلاً آگهی مناسبی پیدا نشد. وضعیت پیگیری را در بخش پیگیری‌های هوشمند بررسی کنید."
-      );
-    }
-
+    if (!submittedText || !parsed || lastSubmissionKind !== "search") return;
+    let frame;
     const timer = window.setTimeout(() => {
       const target = document.getElementById("fazajoo-smart-results");
       if (!target) return;
@@ -362,14 +389,14 @@ function FindForMe({ parkings = [], user = null }) {
       const animateScroll = (now) => {
         const progress = Math.min(1, (now - startedAt) / duration);
         window.scrollTo(0, startY + distance * easeInOutCubic(progress));
-        if (progress < 1) window.requestAnimationFrame(animateScroll);
+        if (progress < 1) frame = window.requestAnimationFrame(animateScroll);
       };
 
-      window.requestAnimationFrame(animateScroll);
+      frame = window.requestAnimationFrame(animateScroll);
     }, 260);
 
-    return () => window.clearTimeout(timer);
-  }, [submittedText, parsed, matches.length, user, lastSubmissionKind]);
+    return () => { window.clearTimeout(timer); window.cancelAnimationFrame(frame); };
+  }, [submittedText, parsed, attempt, lastSubmissionKind]);
 
   const loadSmartPanel = async () => {
     if (!user) {
@@ -379,125 +406,129 @@ function FindForMe({ parkings = [], user = null }) {
       return;
     }
 
+    const panel = panelVersion.current;
+    const version = ++panel.sequence;
     setPanelLoading(true);
     try {
       const [searches, notificationData] = await Promise.all([
         getSmartSearches(),
         getSmartNotifications(),
       ]);
+      if (version !== panel.sequence) return;
       setSavedSearches(searches);
       setNotifications(notificationData.notifications || []);
       setUnreadCount(Number(notificationData.unreadCount || 0));
     } catch (error) {
-      console.error("Load smart search panel error:", error);
+      if (version === panel.sequence) {
+        setSavedSearches(items => items.map(item => ({...item, preview:null})));
+        setAlertMessage(error.message || "دریافت پیگیری‌ها انجام نشد.");
+      }
     } finally {
-      setPanelLoading(false);
+      if (version === panel.sequence) setPanelLoading(false);
     }
   };
 
   useEffect(() => {
+    const panel = panelVersion.current;
     loadSmartPanel();
+    return () => { panel.sequence++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, user?.uid, user?.backendId]);
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    const value = text.trim();
-    if (value.length < 4) return;
-
-    setAlertMessage("");
-    setAutoFollowMessage("");
-    setLastSubmissionKind(editingSearchId ? "edit" : "search");
-    setSubmittedText(value);
-    try {
-      if (lastFindStorageKey) window.localStorage.setItem(lastFindStorageKey, value);
-    } catch {
-      // ذخیره آخرین جستجو نباید اجرای جستجو را متوقف کند.
-    }
-
-    if (!user) {
-      setAutoFollowMessage("برای نگه‌داشتن پیگیری هوشمند، وارد حساب فضاجو شو.");
+  async function write(action) {
+    if (!user || writePending.current) return;
+    if (!sessionToken || sessionToken !== getAuthToken()) {
+      setAlertMessage("حساب کاربری تغییر کرده است. صفحه را دوباره باز کنید.");
       return;
     }
-
-    const nextParsed = parseNaturalRequest(value, parkings);
+    writePending.current = true;
     setSavingAlert(true);
+    setAlertMessage("");
     try {
-      if (editingSearchId) {
-        await updateSmartSearch(editingSearchId, {
-          rawText: value,
-          criteria: nextParsed.request,
-          threshold: ALERT_THRESHOLD,
-          isActive: true,
-          bestSeenScore: 0,
-        });
-        setAutoFollowMessage("✓ تقاضا ویرایش شد و پیگیری هوشمند دوباره فعال است.");
-        setEditingSearchId(null);
-      } else {
-        await saveSmartSearch({
-          rawText: value,
-          criteria: nextParsed.request,
-          threshold: ALERT_THRESHOLD,
-          bestSeenScore: 0,
-        });
-      }
-      setText("");
-      await loadSmartPanel();
+      await action();
+      if (sessionToken === getAuthToken()) await loadSmartPanel();
     } catch (error) {
-      setAutoFollowMessage(error?.message || "ذخیره پیگیری هوشمند انجام نشد.");
+      setAlertMessage(error.message || "تغییر پیگیری انجام نشد.");
     } finally {
+      writePending.current = false;
       setSavingAlert(false);
     }
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    if (writePending.current) return;
+    const value = text.trim();
+    if (value.length < 4 || value.length > 1000) {
+      setAlertMessage("درخواست باید بین ۴ تا ۱۰۰۰ نویسه باشد.");
+      return;
+    }
+    setAlertMessage("");
+    if (editingSearchId) {
+      await write(async () => {
+        const updated = await updateSmartSearch(editingSearchId, {
+          rawText: value, criteria: parseNaturalRequest(value, parkings).request,
+        });
+        setSavedSearches(items => items.map(item => item.id === updated.id ? updated : item));
+        setEditingSearchId(null);
+        setText("");
+        setFollowedText(null);
+        setAlertMessage("ویرایش ذخیره شد. وضعیت پیگیری تغییر نکرد.");
+      });
+      return;
+    }
+    setAttempt(n => n + 1);
+    setSubmittedText(value);
+    setLastSubmissionKind("search");
+    try {
+      if (lastFindStorageKey) window.localStorage.setItem(lastFindStorageKey, value);
+    } catch { /* Search still works without local storage. */ }
   };
+
+  function followSubmitted() {
+    if (!user || !ready || !current?.cards || tracked || editingSearchId || panelLoading) return;
+    return write(async () => {
+      const {search} = await saveSmartSearch({
+        rawText: submittedText, criteria: parsed.request, threshold: ALERT_THRESHOLD, follow: true,
+      });
+      if (!search?.id || !search.isActive) throw new Error("فعال شدن پیگیری تأیید نشد.");
+      setFollowedText({text:submittedText,id:search.id});
+      setSavedSearches(items => [search, ...items.filter(item => item.id !== search.id)]);
+    });
+  }
 
   const handleEditSearch = (search) => {
     setText(search.rawText || "");
     setSubmittedText("");
     setEditingSearchId(search.id);
-    setAutoFollowMessage("تقاضا را در کادر بالا اصلاح کن و «ذخیره و پیدا کن» را بزن.");
+    setAlertMessage("ویرایش، وضعیت فعال یا متوقف پیگیری را تغییر نمی‌دهد.");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const cancelEditSearch = () => {
     setEditingSearchId(null);
     setText("");
-    setAutoFollowMessage("");
+    setAlertMessage("");
   };
 
-  const handleToggle = async (search) => {
-    try {
-      const updated = await setSmartSearchActive(search.id, !search.isActive);
-      setSavedSearches((items) => items.map((item) => (item.id === updated.id ? updated : item)));
-    } catch (error) {
-      setAlertMessage(error?.message || "تغییر وضعیت پیگیری انجام نشد.");
-    }
-  };
+  const handleToggle = search => write(async () => {
+    const updated = await setSmartSearchActive(search.id, !search.isActive);
+    setSavedSearches(items => items.map(item => item.id === search.id ? updated : item));
+  });
 
-  const handleDelete = async (id) => {
-    const deletedSearch = savedSearches.find((item) => item.id === id);
-    try {
-      await deleteSmartSearch(id);
-      setSavedSearches((items) => items.filter((item) => item.id !== id));
-      if (deletedSearch?.rawText && deletedSearch.rawText.trim() === submittedText.trim()) {
-        setSubmittedText("");
-        setAutoFollowMessage("");
-        setLastSubmissionKind(null);
-        try { if (lastFindStorageKey) window.localStorage.removeItem(lastFindStorageKey); } catch {}
-      }
-    } catch (error) {
-      setAlertMessage(error?.message || "حذف پیگیری انجام نشد.");
+  const handleDelete = id => write(async () => {
+    const deletedSearch = savedSearches.find(item => item.id === id);
+    await deleteSmartSearch(id);
+    setSavedSearches(items => items.filter(item => item.id !== id));
+    if (editingSearchId === id) cancelEditSearch();
+    if (deletedSearch?.rawText && deletedSearch.rawText.trim() === submittedText.trim()) {
+      setSubmittedText("");
+      setLastSubmissionKind(null);
+      try { if (lastFindStorageKey) window.localStorage.removeItem(lastFindStorageKey); } catch {}
     }
-  };
+  });
 
-  const handleReadAll = async () => {
-    try {
-      await markAllSmartNotificationsRead();
-      setNotifications((items) => items.map((item) => ({ ...item, isRead: true })));
-      setUnreadCount(0);
-    } catch (error) {
-      setAlertMessage(error?.message || "ثبت مشاهده اعلان‌ها انجام نشد.");
-    }
-  };
+  const handleReadAll = () => write(markAllSmartNotificationsRead);
 
   return (
     <main className="find-for-me" dir="rtl">
@@ -521,111 +552,48 @@ function FindForMe({ parkings = [], user = null }) {
             onChange={(event) => setText(event.target.value)}
             placeholder="فضای موردنیاز خود را توصیف کنید..."
             rows={3}
+            maxLength={1000}
+            disabled={savingAlert}
           />
           <div className="find-for-me__form-footer">
             <span id="smart-search-hint">نوع فضا، شهر، متراژ و بودجه را در صورت امکان بنویسید.</span>
             <div className="find-for-me__submit-actions">
               {editingSearchId && (
-                <button type="button" className="find-for-me__cancel-edit" onClick={cancelEditSearch}>
+                <button type="button" className="find-for-me__cancel-edit" disabled={savingAlert} onClick={cancelEditSearch}>
                   انصراف از ویرایش
                 </button>
               )}
               <button type="submit" disabled={savingAlert}>
-                {savingAlert ? "در حال ذخیره..." : editingSearchId ? "✓ ذخیره و پیدا کن" : "برام پیدا کن ←"}
+                {savingAlert ? "در حال ذخیره..." : editingSearchId ? "ذخیره ویرایش" : "برام پیدا کن ←"}
               </button>
             </div>
           </div>
+          {alertMessage && !submittedText && <p role="status">{alertMessage}</p>}
         </form>
 
         </div>
       </section>
 
-      {user && (notifications.length > 0 || savedSearches.length > 0 || panelLoading) && (
-        <section className="find-for-me__watch-panel">
-          <div className="find-for-me__watch-head">
-            <div>
-              <span>پیگیری‌های هوشمند من</span>
-              <h2>{unreadCount ? `${unreadCount.toLocaleString("fa-IR")} نتیجه تازه برای پیگیری‌هایت داری` : "درخواست‌های ذخیره‌شده"}</h2>
-            </div>
-            {unreadCount > 0 && <button type="button" onClick={handleReadAll}>همه را دیدم</button>}
-          </div>
-
-          {panelLoading && <p className="find-for-me__loading" role="status">در حال دریافت پیگیری‌ها…</p>}
-          {unreadCount > 0 && (
-            <div className="find-for-me__fresh-summary">
-              <strong>{unreadCount.toLocaleString("fa-IR")} نتیجه تازه پیدا شده</strong>
-              <span>پیگیری‌ها و آگهی‌های مناسب را در کارت‌های زیر بررسی کنید.</span>
-            </div>
-          )}
-
-          {groupedTrackings.length > 0 && (
-            <div className="find-for-me__saved-searches">
-              {groupedTrackings.map(({ search, results }) => {
-                const previewResults = results.slice(0, 3);
-                const freshCount = Number(search.unreadCount || 0);
-                return (
-                  <article className="find-for-me__tracking-card" key={search.id}>
-                    <div className="find-for-me__saved-row">
-                      <div>
-                        <strong>{search.rawText}</strong>
-                        <span>اعلان از {Number(search.threshold || ALERT_THRESHOLD).toLocaleString("fa-IR")}٪ تطابق به بالا</span>
-                        <div className="find-for-me__saved-meta">
-                          <small>{formatLastCheck(search.lastCheckedAt)}</small>
-                          <small>{results.length.toLocaleString("fa-IR")} مورد مناسب فعلی</small>
-                          {freshCount > 0 && <b>{freshCount.toLocaleString("fa-IR")} جدید</b>}
-                        </div>
-                      </div>
-                      <div className="find-for-me__saved-actions">
-                        <span className={`find-for-me__status-badge ${search.isActive ? "is-on" : "is-off"}`}>{search.isActive ? "● فعال" : "○ متوقف"}</span>
-                        <button type="button" className="is-edit" onClick={() => handleEditSearch(search)}>ویرایش تقاضا</button>
-                        <button type="button" className="is-toggle" onClick={() => handleToggle(search)}>{search.isActive ? "توقف پیگیری" : "فعال‌کردن پیگیری"}</button>
-                        <button type="button" className="is-delete" onClick={() => handleDelete(search.id)}>حذف</button>
-                      </div>
-                    </div>
-                    {previewResults.length > 0 ? (
-                      <div className="find-for-me__tracking-results">
-                        <div className="find-for-me__tracking-results-head">
-                          <strong>{results.length.toLocaleString("fa-IR")} آگهی مناسب این پیگیری</strong>
-                          {results.length > 3 && <span>۳ مورد برتر نمایش داده شده</span>}
-                        </div>
-                        <div className="find-for-me__tracking-mini-grid">
-                          {previewResults.map((item) => (
-                            <Link to={`/parking/${item.offer.id}`} className="find-for-me__tracking-mini" key={`${search.id}-${item.offer.id}`}>
-                              <div>
-                                <strong>{item.offer.title || "آگهی فضاجو"}</strong>
-                                <span>{item.offer.city || "—"}{item.offer.area ? ` · ${Number(item.offer.area).toLocaleString("fa-IR")} متر` : ""}</span>
-                              </div>
-                              <b>{item.score.toLocaleString("fa-IR")}٪</b>
-                            </Link>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="find-for-me__tracking-empty">
-                        {search.isActive ? "فعلاً مورد مناسبی برای این پیگیری پیدا نشده؛ فضاجو همچنان حواسش هست." : "این پیگیری متوقف است."}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
       {parsed && lastSubmissionKind && (
-        <>
-
           <section id="fazajoo-smart-results" className="find-for-me__results">
-            {autoFollowMessage && (
-              <div className="find-for-me__auto-follow-message find-for-me__auto-follow-message--results" role="status">
-                {autoFollowMessage}
-              </div>
-            )}
+            <div className="find-for-me__consent" aria-live="polite">
+              <strong>{lastSubmissionKind === "restore" ? "آخرین جستجو" : "جستجو"} · {submittedText}</strong>
+              {!ready ? <span>نوع فضا، شهر و شرایط را روشن‌تر بنویسید.</span>
+                : pending ? <span>در حال بررسی آگهی‌ها…</span>
+                : current?.error ? <span>دریافت نتیجه انجام نشد. دوباره جستجو کنید.</span>
+                : !user ? <Link to="/login">برای «خبرم کن» وارد حساب شوید</Link>
+                : tracked ? <span>پیگیری این جستجو فعال است.</span>
+                : <div className="find-for-me__consent-action">
+                    <span>فقط برای آگهی‌های مناسبی که بعد از فعال‌کردن پیگیری ثبت شوند، خبر می‌گیرید.</span>
+                    <button type="button" disabled={savingAlert || panelLoading} onClick={followSubmitted}>خبرم کن</button>
+                  </div>}
+            </div>
+            {alertMessage && <p role="status">{alertMessage}</p>}
+            {ready && !pending && !current?.error && <>
             <div className="find-for-me__results-head">
               <div>
                 <span>پیشنهادهای فضاجو</span>
-                {lastSubmissionKind === "restore" && <p style={{ overflowWrap: "anywhere" }}>آخرین جستجو: {submittedText}</p>}
+
                 <h2>{matches.length ? `${matches.length.toLocaleString("fa-IR")} آگهی مناسب پیدا شد` : "هنوز آگهی مناسبی پیدا نشد"}</h2>
               </div>
               <Link to="/parking">دیدن همه آگهی‌ها ←</Link>
@@ -653,14 +621,86 @@ function FindForMe({ parkings = [], user = null }) {
               <div className="find-for-me__empty">
                 <div className="find-for-me__empty-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></div>
                 <h3>این یکی را هنوز پیدا نکردیم</h3>
-                <p>
-                  {user ? "اگر پیگیری این درخواست با موفقیت ذخیره و فعال شده باشد، فضاجو برای آگهی‌های تازه با حداقل ۷۰٪ تطابق به شما خبر می‌دهد." : "برای ذخیره پیگیری و دریافت اعلان آگهی‌های تازه، وارد حساب فضاجو شوید."}
-                </p>
+                <p>{tracked ? "پیگیری این درخواست فعال است." : "برای دریافت اعلان، «خبرم کن» را انتخاب کنید."}</p>
               </div>
             )}
+            </>}
           </section>
-        </>
       )}
+
+      {user && (notifications.length > 0 || savedSearches.length > 0 || panelLoading) && (
+        <section className="find-for-me__watch-panel">
+          <div className="find-for-me__watch-head">
+            <div>
+              <span>پیگیری‌های هوشمند من</span>
+              <h2>{unreadCount ? `${unreadCount.toLocaleString("fa-IR")} نتیجه تازه برای پیگیری‌هایت داری` : "درخواست‌های ذخیره‌شده"}</h2>
+            </div>
+            {unreadCount > 0 && <button type="button" onClick={handleReadAll}>همه را دیدم</button>}
+          </div>
+
+          {panelLoading && <p className="find-for-me__loading" role="status">در حال دریافت پیگیری‌ها…</p>}
+          {unreadCount > 0 && (
+            <div className="find-for-me__fresh-summary">
+              <strong>{unreadCount.toLocaleString("fa-IR")} نتیجه تازه پیدا شده</strong>
+              <span>پیگیری‌ها و آگهی‌های مناسب را در کارت‌های زیر بررسی کنید.</span>
+            </div>
+          )}
+
+          {groupedTrackings.length > 0 && (
+            <div className="find-for-me__saved-searches">
+              {groupedTrackings.map(({ search, results, total }) => {
+                const previewResults = results.slice(0, 3);
+                const freshCount = Number(search.unreadCount || 0);
+                return (
+                  <article className="find-for-me__tracking-card" key={search.id}>
+                    <div className="find-for-me__saved-row">
+                      <div>
+                        <strong>{search.rawText}</strong>
+                        <span>اعلان از {Number(search.threshold || ALERT_THRESHOLD).toLocaleString("fa-IR")}٪ تطابق به بالا</span>
+                        <div className="find-for-me__saved-meta">
+                          <small>{formatLastCheck(search.lastCheckedAt)}</small>
+                          <small>{total.toLocaleString("fa-IR")} مورد مناسب فعلی</small>
+                          {freshCount > 0 && <b>{freshCount.toLocaleString("fa-IR")} جدید</b>}
+                        </div>
+                      </div>
+                      <div className="find-for-me__saved-actions">
+                        <span className={`find-for-me__status-badge ${search.isActive ? "is-on" : "is-off"}`}>{search.isActive ? "● فعال" : "○ متوقف"}</span>
+                        <button type="button" className="is-edit" disabled={savingAlert || panelLoading} onClick={() => handleEditSearch(search)}>ویرایش تقاضا</button>
+                        <button type="button" className="is-toggle" disabled={savingAlert || panelLoading} onClick={() => handleToggle(search)}>{search.isActive ? "توقف پیگیری" : "فعال‌کردن پیگیری"}</button>
+                        <button type="button" className="is-delete" disabled={savingAlert || panelLoading} onClick={() => handleDelete(search.id)}>حذف</button>
+                      </div>
+                    </div>
+                    {previewResults.length > 0 ? (
+                      <div className="find-for-me__tracking-results">
+                        <div className="find-for-me__tracking-results-head">
+                          <strong>{total.toLocaleString("fa-IR")} آگهی مناسب این پیگیری</strong>
+                          {total > 3 && <span>۳ مورد برتر نمایش داده شده</span>}
+                        </div>
+                        <div className="find-for-me__tracking-mini-grid">
+                          {previewResults.map((item) => (
+                            <Link to={`/parking/${item.offer.id}`} className="find-for-me__tracking-mini" key={`${search.id}-${item.offer.id}`}>
+                              <div>
+                                <strong>{item.offer.title || "آگهی فضاجو"}</strong>
+                                <span>{item.offer.city || "—"}{item.offer.area ? ` · ${Number(item.offer.area).toLocaleString("fa-IR")} متر` : ""}</span>
+                              </div>
+                              <b>{item.score.toLocaleString("fa-IR")}٪</b>
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="find-for-me__tracking-empty">
+                        {!search.preview ? "برای دیدن نتیجه‌ها دوباره تلاش کنید." : search.isActive && !search.preview.ready ? "برای بررسی این پیگیری، شرایط جستجو را روشن‌تر بنویسید." : search.isActive ? "فعلاً مورد مناسبی برای این پیگیری پیدا نشده؛ فضاجو همچنان حواسش هست." : "این پیگیری متوقف است."}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       </div>
     </main>
   );

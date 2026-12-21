@@ -1,0 +1,19 @@
+.find-for-me .find-for-me__consent {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  flex-wrap:wrap; padding:14px 16px; margin-block-end:20px;
+  background:#f0f6f0; border:1px solid var(--sm-line); border-radius:16px; color:var(--sm-forest);
+}
+.find-for-me .find-for-me__consent strong {min-width:0; overflow-wrap:anywhere; flex:1 1 200px;}
+.find-for-me .find-for-me__consent button {
+  background:var(--sm-action); color:#fff; font:inherit; font-weight:800;
+  min-height:46px; padding:10px 24px; border:0; border-radius:12px; cursor:pointer;
+}
+.find-for-me .find-for-me__consent button:hover {background:#983a09;}
+.find-for-me .find-for-me__consent button:disabled {cursor:wait; opacity:.65;}
+.find-for-me .find-for-me__consent-action {
+  display:flex; flex-wrap:wrap; gap:10px; align-items:center; min-width:0;
+}
+.find-for-me .find-for-me__consent-action span {flex:1 1 210px; font-size:14px; line-height:1.8;}
+@media (max-width: 480px) {
+  .find-for-me .find-for-me__consent-action button {width:100%;}
+}

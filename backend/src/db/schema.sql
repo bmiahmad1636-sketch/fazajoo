@@ -166,6 +166,16 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, create
 CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(chat_id, read_at) WHERE read_at IS NULL;
 
 -- Smart saved searches and in-app notifications
+-- Smart search can be the first request, before either catalog or trust routes.
+ALTER TABLE spaces ADD COLUMN IF NOT EXISTS price_type VARCHAR(20) NOT NULL DEFAULT 'monthly';
+CREATE TABLE IF NOT EXISTS user_blocks (
+  blocker_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  blocked_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (blocker_id, blocked_id),
+  CHECK (blocker_id <> blocked_id)
+);
+
 CREATE TABLE IF NOT EXISTS smart_searches (
   id UUID PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -175,6 +185,7 @@ CREATE TABLE IF NOT EXISTS smart_searches (
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   best_seen_score INTEGER NOT NULL DEFAULT 0,
   last_notified_at TIMESTAMPTZ,
+  notify_after TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -184,7 +195,8 @@ ON smart_searches(user_id, is_active, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS smart_search_notifications (
   id UUID PRIMARY KEY,
-  smart_search_id UUID NOT NULL REFERENCES smart_searches(id) ON DELETE CASCADE,
+  smart_search_id UUID REFERENCES smart_searches(id) ON DELETE SET NULL,
+  shared_delivery BOOLEAN NOT NULL DEFAULT TRUE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   space_id UUID NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
   match_score INTEGER NOT NULL CHECK (match_score BETWEEN 0 AND 100),
@@ -196,6 +208,23 @@ CREATE TABLE IF NOT EXISTS smart_search_notifications (
 
 CREATE INDEX IF NOT EXISTS idx_smart_notifications_user_read
 ON smart_search_notifications(user_id, is_read, created_at DESC);
+
+-- Old rows keep all fields. Only deliveries from B15 participate in this index.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_smart_shared_delivery
+  ON smart_search_notifications(user_id, space_id) WHERE shared_delivery;
+CREATE INDEX IF NOT EXISTS idx_smart_legacy_delivery
+  ON smart_search_notifications(user_id, space_id) WHERE NOT shared_delivery;
+
+-- A search can be removed without erasing another search's delivery.
+CREATE TABLE IF NOT EXISTS smart_search_notice_matches (
+  notification_id UUID NOT NULL REFERENCES smart_search_notifications(id) ON DELETE CASCADE,
+  smart_search_id UUID NOT NULL REFERENCES smart_searches(id) ON DELETE CASCADE,
+  match_score INTEGER NOT NULL CHECK (match_score BETWEEN 0 AND 100),
+  reasons JSONB NOT NULL,
+  PRIMARY KEY (smart_search_id, notification_id)
+);
+CREATE INDEX IF NOT EXISTS idx_smart_matches_notification
+  ON smart_search_notice_matches(notification_id);
 
 -- Legal / judicial response infrastructure
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS intro_pending BOOLEAN NOT NULL DEFAULT FALSE;

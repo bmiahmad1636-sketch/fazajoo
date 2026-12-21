@@ -1,7 +1,7 @@
 const { query } = require('../db/pool');
 const { ensureTrustSafetySchema } = require('./trustSafety.service');
 const { ensureSmartSearchSchema, reconcileSmartSearchNotificationsForUser } = require('./smartSearch.service');
-const { ensurePolicy, lifecycle } = require('./notificationPolicyNT03.service');
+const { ensurePolicy, lifecycle, smartInbox } = require('./notificationPolicyNT03.service');
 const FILTERS = new Set(['all','unread','moderation','smart','archive']);
 const PAGE_SIZE = 20;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,8 +19,7 @@ const records = `WITH p AS (SELECT * FROM notification_policy_nt03 WHERE id=1), 
   SELECT n.id, 'smart'::text, 'smart'::text, NULL::text, n.created_at, NOT n.is_read,
     ${s.archived}, ${s.expires}, ${s.expired},
     CASE WHEN s.status='active' THEN s.id ELSE NULL END, s.title::text, n.match_score::integer
-  FROM smart_search_notifications n CROSS JOIN p LEFT JOIN spaces s ON s.id=n.space_id
-  WHERE n.user_id=$1
+  FROM (${smartInbox}) n CROSS JOIN p LEFT JOIN spaces s ON s.id=n.space_id
 ), visible AS (SELECT * FROM records WHERE NOT expired)`;
 const tally=`SELECT COUNT(*) FILTER (WHERE NOT archived)::int AS all, COUNT(*) FILTER (WHERE unread)::int AS unread,
  COUNT(*) FILTER (WHERE NOT archived AND kind='moderation')::int AS moderation,
@@ -42,7 +41,14 @@ async function setArchive(userId,kind,id,archived){
  await ensure();
  const table=kind==='smart'?'smart_search_notifications':'moderation_notices';
  const life=lifecycle(kind), read=kind==='smart'?'n.is_read':'n.read_at IS NOT NULL';
- const r=await query(`UPDATE ${table} n SET archive_override=$3, nt03_archived_at=CASE WHEN $3 THEN NOW() ELSE NULL END FROM notification_policy_nt03 p WHERE p.id=1 AND n.user_id=$1 AND n.id=$2 AND ${read} AND NOT ${life.expired} AND ${life.archived} IS DISTINCT FROM $3 RETURNING n.id`,[userId,id,archived]);
+ // Archive every nonexpired read copy of a historical listing together.
+ // Require the selected record itself to be eligible and owned by this user.
+ const target=kind==='smart' ? `n.space_id=(
+   SELECT n.space_id FROM smart_search_notifications n
+   WHERE n.user_id=$1 AND n.id=$2 AND n.is_read AND NOT ${life.expired}
+     AND ${life.archived} IS DISTINCT FROM $3
+ )` : 'n.id=$2';
+ const r=await query(`UPDATE ${table} n SET archive_override=$3, nt03_archived_at=CASE WHEN $3 THEN NOW() ELSE NULL END FROM notification_policy_nt03 p WHERE p.id=1 AND n.user_id=$1 AND ${target} AND ${read} AND NOT ${life.expired} AND ${life.archived} IS DISTINCT FROM $3 RETURNING n.id`,[userId,id,archived]);
  if(!r.rowCount)throw invalid('اعلان در این وضعیت در دسترس نیست؛ فهرست را به‌روز کنید.',404);
 }
 async function markAllRead(userId){

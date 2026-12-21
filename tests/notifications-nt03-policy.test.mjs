@@ -16,6 +16,14 @@ test('audit failure rolls back settings',async()=>{const f=fixture({failAudit:tr
 test('unchanged policy does not generate audit',async()=>{const f=fixture();await f.api.savePolicy('admin',{...valid,smart:30});assert.ok(!f.calls.some(c=>c.sql.startsWith('UPDATE')));});
 test('both lifecycle expressions use read guard, rollout grace, manual timestamp and retention',()=>{const {api}=fixture();for(const kind of ['smart','moderation']){const l=api.lifecycle(kind);assert.match(l.archived,/COALESCE\(n.archive_override/);assert.match(l.expired,kind==='smart'?/n.is_read/:/n.read_at IS NOT NULL/);assert.match(l.expires,/GREATEST\(p.rollout_at/);assert.match(l.expires,/nt03_archived_at/);assert.ok(l.expires.includes(`p.${kind}_retention`));assert.match(l.expired,/<= NOW\(\)/);}});
 test('all views count and paginate same nonexpired records; archive preserves owner and time',()=>{assert.match(center,/visible AS \(SELECT \* FROM records WHERE NOT expired\)/);assert.match(center,/FROM visible/);assert.match(center,/NOT \$\{life.expired\}/);assert.match(center,/nt03_archived_at=CASE WHEN \$3 THEN NOW\(\) ELSE NULL END/);assert.match(center,/AND NOT \$\{m.archived\}/);assert.match(center,/AND NOT \$\{s.archived\}/);assert.doesNotMatch(center,/DELETE FROM/i);});
-test('legacy smart list applies expiry, read timestamps maintained and dedup unchanged',()=>{const c=read('backend/src/controllers/smartSearch.controller.js');assert.match(c,/NOT \$\{lifecycle\("smart"\).expired\}/);assert.equal((c.match(/nt03_read_at=COALESCE/g)||[]).length,2);const s=read('backend/src/services/smartSearch.service.js');assert.equal((s.match(/ON CONFLICT \(smart_search_id, space_id\) DO NOTHING/g)||[]).length,2);});
+test('both feeds use the same nonexpired, scoped listing selection and keep read timestamps',()=>{
+ const c=read('backend/src/controllers/smartSearch.controller.js');
+ assert.ok([c,center].every(source=>source.includes('FROM (${smartInbox}) n')));
+ const {api}=fixture();
+ assert.match(api.smartInbox,/DISTINCT ON \(n.space_id\)/);
+ assert.match(api.smartInbox,/WHERE n.user_id=\$1 AND p.id=1 AND NOT/);
+ assert.ok(api.smartInbox.includes(api.lifecycle('smart').expired));
+ assert.equal((c.match(/nt03_read_at=COALESCE/g)||[]).length,2);
+});
 test('admin endpoint uses existing admin guard and authenticated actor',()=>{const r=read('backend/src/routes/admin.routes.js');assert.ok(r.indexOf('router.use(')<r.indexOf('router.patch("/notification-policy"'));assert.match(r,/router.use\(\s*requireAuth,\s*requireAdmin/);assert.match(r,/savePolicy\(req.user.id,req.body\)/);});
 test('user display expiry and admin panel are connected',()=>{assert.match(read('src/pages/Notifications.jsx'),/item.expiresAt/);assert.match(read('src/pages/AdminDashboard.jsx'),/to="\/admin\/notification-policy"/);assert.match(read('src/pages/AdminPolicyWorkspaceADM07.jsx'),/<AdminNotificationPolicyNT03\s*\/>/);assert.match(read('src/components/AdminNotificationPolicyNT03.jsx'),/version:data.policy.version/);});
