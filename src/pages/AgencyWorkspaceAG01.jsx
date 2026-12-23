@@ -1,3 +1,4 @@
+import { cityCaption } from "../../shared/match-v2/city-me07.mjs";
 import { Link } from "react-router-dom";
 import { getCategoryLabel } from "../utils/matchingEngine";
 import { agencyPage } from "../utils/agencyWorkspaceAG01.js";
@@ -19,7 +20,7 @@ export function AgencyShell({ active, title, subtitle, stats, children }) {
 }
 export function AgencySpace({item,label,kind,canOpen,area,budget,workContact=false}) {
   const areaText = area ?? (Number(item.area)>0 ? `${agencyNumber(item.area)} مترمربع` : "");
-  return <div className={`ag01-space ag01-space--${kind}`}><small>{label}</small><h3>{item.title || getCategoryLabel(item)}</h3><div className="ag01-space-meta"><span>{item.city || "شهر ثبت نشده"}</span>{areaText && <span>{areaText}</span>}</div>{budget && <p className="ag01-budget">{budget}</p>}{canOpen ? <Link to={`/parking/${item.id}${workContact ? "?contact=agency" : ""}`}>مشاهده جزئیات ←</Link> : <span className="ag01-locked">جزئیات پس از دریافت فرصت</span>}</div>;
+  return <div className={`ag01-space ag01-space--${kind}`}><small>{label}</small><h3>{item.title || getCategoryLabel(item)}</h3><div className="ag01-space-meta"><span>{cityCaption(item) || "شهر ثبت نشده"}</span>{areaText && <span>{areaText}</span>}</div>{budget && <p className="ag01-budget">{budget}</p>}{canOpen ? <Link to={`/parking/${item.id}${workContact ? "?contact=agency" : ""}`}>مشاهده جزئیات ←</Link> : <span className="ag01-locked">جزئیات پس از دریافت فرصت</span>}</div>;
 }
 export function AgencyScore({score,status}) {
   const confirmed = status === "compatible" && Number.isFinite(score);

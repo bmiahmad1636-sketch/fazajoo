@@ -1,3 +1,4 @@
+import { cityCaption } from "../../shared/match-v2/city-me07.mjs";
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {useAgencyFeed} from '../services/useAgencyFeedME06.js';
 import {Link,useSearchParams} from 'react-router-dom';
@@ -90,7 +91,7 @@ export default function AgencyCollaborationME04B2({currentUser}) {
       {tab==='opportunities' && failed ? <div className="ag01-error" role="alert">فرصت‌های همکاری تأیید نشدند. به‌روزرسانی را بزنید.</div> :
        tab==='opportunities' && loading ? <p role="status">در حال بررسی فرصت‌های همکاری…</p> : !loaded?<div className="ag01-empty"><p>{problem?'دریافت اطلاعات همکاری انجام نشد.':'در حال دریافت اطلاعات همکاری…'}</p></div>:!visible.items.length?<div className="ag01-empty"><h3>{tab==='opportunities'?'فعلاً فرصت همکاری سازگار ندارید.':'در این بخش پیشنهادی وجود ندارد.'}</h3><p>{tab==='opportunities'?'فایل‌ها و درخواست‌های فعال دفتر خود و اجازه ارتباط مشاوران را بررسی کنید.':'پیشنهادهای ثبت‌شده پس از به‌روزرسانی اینجا نمایش داده می‌شوند.'}</p>{tab==='opportunities'&&<Link to="/my-parkings">مدیریت فایل‌های من</Link>}</div>:<div className="ag01-list">
       {tab==='opportunities'?visible.items.map(p=><article className="ag01-pair" key={pairKey(p.request.id,p.offer.id)}>
-        <div className="ag01-pair-head"><span>{getCategoryLabel(p.request)} · {p.request.city}</span><AgencyScore score={p.rankIndex} status={p.status}/></div>
+        <div className="ag01-pair-head"><span>{getCategoryLabel(p.request)} · {cityCaption(p.request)}</span><AgencyScore score={p.rankIndex} status={p.status}/></div>
         <div className="ag01-compare"><AgencySpace item={p.request} label={p.request.ownerId===actor?'متقاضی شما':'متقاضی همکار'} kind="wanted" canOpen workContact={p.request.ownerId!==actor}/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={p.offer} label={p.offer.ownerId===actor?'فایل شما':'فایل همکار'} kind="offer" canOpen workContact={p.offer.ownerId!==actor}/></div>
         <div className="ag01-pair-foot"><AgencyReasons reasons={p.reasons}/><button type="button" className="ag01-primary" disabled={busy} onClick={()=>act('',{requestId:p.request.id,offerId:p.offer.id},'پیشنهاد همکاری ارسال شد.')}>ارسال پیشنهاد همکاری</button></div>
       </article>):visible.items.map(p=><article className="ag01-pair" key={p.id}>

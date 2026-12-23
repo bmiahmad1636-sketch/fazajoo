@@ -1,3 +1,4 @@
+import { cityCaption } from "../../shared/match-v2/city-me07.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -73,7 +74,7 @@ function MatchGroup({ items = [], activeTab, networkState = {} }) {
     const office = activeTab === "office";
     const key = `${request.id}:${offer.id}`;
     return <article className="ag01-pair" key={key}>
-      <div className="ag01-pair-head"><span>{getCategoryLabel(request)} · {request.city || "شهر ثبت نشده"}</span><AgencyScore score={rankIndex} status={status}/>{network && <span className="ag01-lock" data-open={unlocked}>{unlocked ? "فرصت دریافت‌شده" : "فرصت دریافت‌نشده"}</span>}</div>
+      <div className="ag01-pair-head"><span>{getCategoryLabel(request)} · {cityCaption(request) || "شهر ثبت نشده"}</span><AgencyScore score={rankIndex} status={status}/>{network && <span className="ag01-lock" data-open={unlocked}>{unlocked ? "فرصت دریافت‌شده" : "فرصت دریافت‌نشده"}</span>}</div>
       <div className="ag01-compare">
         <AgencySpace item={myFile ? offer : request} label={myFile ? "فایل شما" : network ? "متقاضی شبکه" : "متقاضی شما"} kind={myFile ? "offer" : "wanted"} canOpen={unlocked} workContact={network}/>
         <span className="ag01-connector" aria-hidden="true">↔</span>

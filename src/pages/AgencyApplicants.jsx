@@ -1,3 +1,4 @@
+import { cityCaption } from "../../shared/match-v2/city-me07.mjs";
 import { useMemo, useState } from "react";
 import { useAgencyFeed } from "../services/useAgencyFeedME06.js";
 import { Link } from "react-router-dom";
@@ -80,7 +81,7 @@ function AgencyApplicants({
       ...new Set(
         applicants
           .map((item) =>
-            item.request.city?.trim()
+            cityCaption(item.request)
           )
           .filter(Boolean)
       ),
@@ -99,7 +100,7 @@ function AgencyApplicants({
 
         return (
           (!selectedCity ||
-            request.city === selectedCity) &&
+            cityCaption(request) === selectedCity) &&
           (!selectedCategory ||
             category === selectedCategory) &&
           (Number(minimumScore || 0) === 0 || score >= Number(minimumScore))
@@ -153,7 +154,7 @@ function AgencyApplicants({
         const summary = agencyRequestSummary(request);
         const { area, budget } = summary;
         return <article className="ag01-pair" key={request.id}>
-          <div className="ag01-pair-head"><span>{getCategoryLabel(request)} · {request.city || "شهر ثبت نشده"}</span>{bestMatch && <AgencyScore score={bestMatch.rankIndex} status={bestMatch.status}/>}</div>
+          <div className="ag01-pair-head"><span>{getCategoryLabel(request)} · {cityCaption(request) || "شهر ثبت نشده"}</span>{bestMatch && <AgencyScore score={bestMatch.rankIndex} status={bestMatch.status}/>}</div>
           {bestMatch ? <>
             <div className="ag01-compare"><AgencySpace item={request} kind="wanted" label="درخواست متقاضی" canOpen workContact area={area} budget={budget}/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={bestMatch.offer} kind="offer" label={eligible ? "بهترین فایل پیشنهادی شما" : "فایل نیازمند بررسی"} canOpen/></div>
             <div className="ag01-pair-foot"><AgencyReasons reasons={bestMatch.reasons} issues={bestMatch.issues}/>{eligible ? <Link className="ag01-primary" to={`/chat/${request.id}?chatType=agency`}>شروع گفتگوی کاری</Link> : <span className="ag01-me04b-status">ابتدا شرایط فایل را تکمیل و بررسی کنید.</span>}</div>

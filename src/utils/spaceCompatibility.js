@@ -173,13 +173,15 @@ export function compareSpaceProfiles(wanted, offer) {
     if (fields.gardenPrivacyRequired) requireCheck("garden-privacy","private",available.privacy === "unknown" ? null : available.privacy);
     if (fields.gardenWaterPreference && fields.gardenWaterPreference !== "any") {
       const need=fields.gardenWaterPreference;
-      const actual=available.waterSource;
-      // Unknown water sources or broad preferences must not be turned into false exact matches.
+      // "فاقد منبع مشخص" means the source was not identified. An amenity
+      // flag alone cannot prove a particular source or disprove access.
+      const source=available.waterSource;
+      const actual=["well","right","network","canal"].includes(source) ? source : null;
       if (need === "available") {
-        if (actual === null || actual === undefined) unknown.push("garden-water");
-        else if (actual === "none") conflicts.push("garden-water");
+        if (actual === null) unknown.push("garden-water");
         else matched.push("garden-water");
-      } else if (need === "well" || need === "right" || need === "network") requireCheck("garden-water",need,actual);
+      } else if (["well","right","network"].includes(need)) requireCheck("garden-water",need,actual);
+      else unknown.push("garden-water");
     }
   }
   if (wanted.category === "land") {
@@ -210,7 +212,15 @@ export function compareSpaceProfiles(wanted, offer) {
   if (wanted.category === "residential" && fields.floorPreference && fields.floorPreference !== "any") unknown.push("residential-floor-review");
   // Absence from a legacy checklist is NOT a verified negative.
   for (const feature of wanted.features || []) {
-    if ((offer.features || []).includes(feature)) matched.push(`feature:${feature}`);
+    if (wanted.category === "other" && (feature === "covered" || feature === "open")) {
+      // Only a sole explicit layout can confirm or contradict this feature.
+      // Mixed layouts still need human review of the usable part.
+      const layout = available.layout;
+      const code = 'feature:' + feature;
+      if (layout !== "indoor" && layout !== "outdoor") unknown.push(code);
+      else if ((feature === "covered") === (layout === "indoor")) matched.push(code);
+      else conflicts.push(code);
+    } else if ((offer.features || []).includes(feature)) matched.push(`feature:${feature}`);
     else unknown.push(`feature:${feature}`);
   }
   if (wanted.category === "other" && !conflicts.length) unknown.push("other-space-manual-review");

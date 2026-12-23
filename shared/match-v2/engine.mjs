@@ -6,6 +6,7 @@ import { compareSpaceProfiles } from '../../src/utils/spaceCompatibility.js';
 import { readRentalTermSnapshot } from '../../src/utils/rentalTermBridge.js';
 import { parseRialAmount } from '../rental-term-core.mjs';
 import POLICY from '../rental-term-policy.v1.json' with {type:'json'};
+import { cityDecision } from './city-me07.mjs';
 export const VERSION = '2.0.0-candidate.1';
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
 const positive = x => {const n=parseRialAmount(x);return n!==null&&n>0?n:null;};
@@ -13,7 +14,6 @@ const declared = x => x!==null&&x!==undefined&&x!=='';
 const MODE = new Set(['rent_only','deposit_rent','full_deposit']);
 const FIVE = new Set(['parking','storage','warehouse','shop','land']);
 const unitMap = {hour:'hour',hourly:'hour',day:'day',daily:'day',night:'night',nightly:'night',week:'week',weekly:'week',month:'month',monthly:'month',year:'year',yearly:'year',season:'season',seasonal:'season'};
-const cityKey = x => String(x??'').trim().replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200d\u200e\u200f\s]+/g,' ').replace(/^(?:شهرستان|شهر)\s+/,'').replace(/\s/g,'');
 const sideOf = x => x.listingType ?? x.listing_type;
 const attrs = x => x.spaceAttributes?.schemaVersion===1&&x.spaceAttributes.category===x.category ? obj(x.spaceAttributes.values) : {};
 // SQL row and browser object are projected into exactly the same fields; no PII output.
@@ -70,7 +70,7 @@ export function evaluatePair(requestInput,offerInput,{officeAgentId=null}={}) {
  }else if(!r.ownerId||!o.ownerId)record('distinct-owners','unknown');else record('distinct-owners',r.ownerId===o.ownerId?'conflict':'match');
  if(r.id&&o.id&&r.id===o.id)record('distinct-listings','conflict');
  if(checks.some(x=>x.state==='conflict'))return result(checks);
- if(!cityKey(r.city)||!cityKey(o.city))record('city','unknown');else compare('city',cityKey(r.city),cityKey(o.city));
+ record('city',cityDecision(r,o));
  const m=readDemandMetadata(r.category,r.description),a=attrs(o),c=r.category;
  if(!m)record('structured-request','unknown');else record('structured-request','match');
  if(!Object.keys(a).length)record('structured-offer','unknown');else record('structured-offer','match');
@@ -78,7 +78,8 @@ export function evaluatePair(requestInput,offerInput,{officeAgentId=null}={}) {
  // deliberately removed from the historical compatibility adapter: new finance below.
  const rp=toSpaceProfile(r),op=toSpaceProfile(o);
  if(!rp||!op){record('profile','unknown');return result(checks);}
- rp.city=cityKey(r.city)||null;op.city=cityKey(o.city)||null;
+ // The catalogue decision above is authoritative, including unknown legacy names.
+ rp.city=null;op.city=null;
  rp.maxRentRial=null;rp.maxDepositRial=null;
  // A zero bedroom is a valid studio count, not missing data.
  const beds=c==='villa'?o.villaDetails.bedrooms:o.residentialDetails.bedrooms;

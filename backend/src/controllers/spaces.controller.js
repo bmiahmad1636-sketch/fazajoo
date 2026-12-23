@@ -706,11 +706,30 @@ async function mine(req, res) {
   }
 }
 
+// Keep the verified identifier beside the typed payload, outside category
+// values. Never import an ID from untrusted spaceAttributes or a previous city.
+function bindCity(space, body, previous) {
+  const { selectedCity } = require("../../../shared/match-v2/city-me07.mjs");
+  const supplied = Object.hasOwn(body, "cityId");
+  const same = previous && previous.city === space.city;
+  const id = supplied ? body.cityId : (same ? previous.space_attributes?.cityId : undefined);
+  const attributes = {...space.spaceAttributes};
+  delete attributes.cityId;
+  if (supplied || id != null) {
+    if (!Number.isSafeInteger(id) || !selectedCity(space.city,id)) return false;
+    attributes.cityId = id;
+  }
+  space.spaceAttributes = attributes;
+  return true;
+}
+const invalidCity = res => res.status(400).json({ok:false, message:"شهر و استان را دوباره از فهرست انتخاب کنید."});
+
 async function create(req, res) {
   try {
     await ensureImageSchema();
     if (req.body?.phoneVisible !== undefined && typeof req.body.phoneVisible !== "boolean") return res.status(400).json({ ok: false, message: "گزینه نمایش شماره تماس معتبر نیست." });
     const space = clean(req.body);
+    if (!bindCity(space,req.body || {})) return invalidCity(res);
     const error = validate(space);
     if (space.video && !isVideoOwnedByUser(space.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });
@@ -752,6 +771,7 @@ async function update(req, res) {
       merged.video = existingVideo;
       merged.mediaItems = [existingVideo];
     }
+    if (!bindCity(merged,req.body || {},existing.rows[0])) return invalidCity(res);
     const error = validate(merged);
     if (merged.video && req.user.system_role !== "admin" && !isVideoOwnedByUser(merged.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });

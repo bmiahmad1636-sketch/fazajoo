@@ -1,3 +1,4 @@
+import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import ListingContactPrivacy from "../components/ListingContactPrivacy";
 import { showInSiteAlert } from "../utils/inSiteDialog";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -90,6 +91,7 @@ const INITIAL_FORM = {
   customCategory: "",
   title: "",
   city: "",
+  cityId: null,
   area: "",
   price: "",
   priceType: "monthly",
@@ -252,10 +254,11 @@ function AddParking() {
     : "فضا برای اجاره دارم";
 
   const handleChange = (event) => {
-    const { name, value } = event.target;
+    const { name, value, cityId } = event.target;
 
     setForm((currentForm) => ({
       ...currentForm,
+      ...(name === "city" ? {cityId:cityId ?? null} : {}),
       [name]: name === "price" ? formatPriceInput(value) : value,
     }));
 
@@ -398,6 +401,8 @@ function AddParking() {
       if (!form.city.trim()) {
         newErrors.city =
           "شهر موردنظر را وارد کنید.";
+      } else if (requiresCityChoice(form.city) && !selectedCity(form.city,form.cityId)) {
+        newErrors.city = "شهر و استان را از فهرست انتخاب کنید.";
       }
 
       if (
@@ -523,6 +528,7 @@ function AddParking() {
 
           title: form.title.trim(),
           city: form.city.trim(),
+          cityId: selectedCity(form.city,form.cityId)?.id,
 
           area: isWantedAd && form.category === "land" ? Number(form.landRental.minArea || form.landRental.maxArea || 0) * (form.landRental.areaUnit === "hectare" ? 10000 : 1)
             : isWantedAd && form.category === "shop"
@@ -997,6 +1003,7 @@ function AddParking() {
                         </label>
 
                         <IranCityAutocomplete
+                          cityId={form.cityId}
                           value={form.city}
                           onChange={handleChange}
                           onSelect={revealSelectedCity}

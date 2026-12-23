@@ -1,3 +1,4 @@
+import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
 import {
   useEffect,
@@ -94,6 +95,7 @@ const EMPTY_FORM = {
   warehouseRequest: readWarehouseRequest("").data,
   shedRequest: readShedRequest("").data,
   city: "",
+  cityId: null,
   area: "",
   price: "",
   priceType: "monthly",
@@ -162,6 +164,7 @@ function createFormFromParking(parking) {
     title: parking?.title || "",
     customCategory: parking?.customCategory || "",
     city: parking?.city || "",
+    cityId: parking?.spaceAttributes?.cityId ?? null,
     area:
       parking?.area === 0
         ? "0"
@@ -284,10 +287,11 @@ function EditParking() {
   }, [form, initialForm]);
 
   const handleChange = (event) => {
-    const { name, value } = event.target;
+    const { name, value, cityId } = event.target;
 
     setForm((currentForm) => ({
       ...currentForm,
+      ...(name === "city" ? {cityId:cityId ?? null} : {}),
       [name]:
         name === "price"
           ? formatPriceInput(value)
@@ -428,6 +432,8 @@ function EditParking() {
     if (!form.city.trim()) {
       nextErrors.city =
         "نام شهر را وارد کنید.";
+    } else if (requiresCityChoice(form.city) && !selectedCity(form.city,form.cityId) && (form.city.trim() !== parking?.city || parking?.spaceAttributes?.cityId != null)) {
+      nextErrors.city = "شهر و استان را از فهرست انتخاب کنید.";
     }
 
     if (
@@ -540,6 +546,7 @@ function EditParking() {
       title: form.title.trim(),
       ...(parking?.category === "other" ? { customCategory: form.customCategory.trim(), categoryLabel: form.customCategory.trim() } : {}),
       city: form.city.trim(),
+      cityId: selectedCity(form.city,form.cityId)?.id,
 
       area: isWanted && parking?.category === "land" ? Number(form.landRental.minArea || form.landRental.maxArea || 0) * (form.landRental.areaUnit === "hectare" ? 10000 : 1) : isWanted && parking?.category === "shop" ? Number(form.shopRequest.minArea || form.shopRequest.maxArea || 0) : isWanted && parking?.category === "parking"
         ? Number(form.parkingRequestDetails.minArea || form.parkingRequestDetails.maxArea || 0)
@@ -865,6 +872,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
 
                       <IranCityAutocomplete
                         appearance="edit"
+                        cityId={form.cityId}
                         value={form.city}
                         onChange={handleChange}
                         onSelect={revealSelectedCity}
