@@ -7,7 +7,7 @@ import {
   getCategoryLabel,
 } from "../utils/matchingEngine";
 
-import { scoreAgencyPair, compareAgencyCandidates } from "../utils/agencyMatchME04.js";
+import { scoreAgencyPair, compareAgencyCandidates, offerLookup } from "../utils/agencyMatchME04.js";
 import { AgencyShell, AgencyPager, AgencySpace, AgencyScore, AgencyReasons, agencyPage } from "./AgencyWorkspaceAG01.jsx";
 import { agencyRequestSummary } from "../utils/agencyRequestSummaryAG01.js";
 import "./AgencyWorkspaceAG01.css";
@@ -49,9 +49,10 @@ function AgencyApplicants({
         item.ownerIsApprovedAgent === false
     );
 
+    const matchingOffers = offerLookup(myOffers);
     return requests
       .map((request) => {
-        const ranked = myOffers
+        const ranked = matchingOffers(request)
           .map((offer) => ({
             offer,
             ...scoreAgencyPair(request, offer),

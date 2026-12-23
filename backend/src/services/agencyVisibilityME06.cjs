@@ -6,12 +6,18 @@ const { canContactBothOwners } = require('../middleware/chatRateLimit.middleware
 
 // The dashboard is a snapshot, never an authorization. All writes still use
 // their own current admission, locks, consent, quota and capacity checks.
-const listings = `SELECT s.id,s.owner_id AS "ownerId",s.listing_type AS "listingType",
-  s.title,s.category,s.custom_category AS "customCategory",s.category_label AS "categoryLabel",
+const { createHash } = require('node:crypto');
+const details = `
+  s.title,s.custom_category AS "customCategory",s.category_label AS "categoryLabel",
   s.city,s.status,s.area,s.price,s.price_type AS "priceType",s.description,
   s.space_attributes AS "spaceAttributes",s.residential_details AS "residentialDetails",
   s.shop_details AS "shopDetails",s.villa_details AS "villaDetails",s.garden_details AS "gardenDetails",
-  s.agency_network_consent AS "agencyNetworkConsent",
+`;
+// The revision query deliberately uses the same visibility predicate. xmin
+// changes on edits, even when a title or a price is edited in place.
+const listings = revisionOnly => `SELECT s.id,s.owner_id AS "ownerId",s.listing_type AS "listingType",
+  ${revisionOnly ? '' : details}
+  s.category,s.xmin::text AS "rowVersion",s.agency_network_consent AS "agencyNetworkConsent",
   (u.account_type='agent' AND u.agency_status='approved') AS "ownerIsApprovedAgent"
  FROM spaces s JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE
  WHERE s.status='active' AND s.legal_hold IS FALSE AND s.listing_type IN ('wanted','offer')
@@ -51,7 +57,7 @@ function eligibleRows(rows, threads, actorId) {
   return visible;
 }
 
-async function readAgencyFeed(actorId) {
+async function readAgencyFeed(actorId, revisionOnly=false) {
   // Same one-time schema initialization as the existing unlock route.
   await require('../controllers/chats.controller').ensureChatSchema();
   await require('./trustSafety.service').ensureTrustSafetySchema();
@@ -60,7 +66,7 @@ async function readAgencyFeed(actorId) {
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     await assertApprovedAgent(client, actorId);
-    const rows = (await client.query(listings, [actorId])).rows;
+    const rows = (await client.query(listings(revisionOnly), [actorId])).rows;
     const threads = (await client.query(`SELECT c.space_id,c.owner_id,c.chat_type,c.legal_mode,
         c.moderation_mode,c.intro_pending,EXISTS(SELECT 1 FROM messages m WHERE m.chat_id=c.id) AS has_messages
       FROM chats c WHERE c.requester_id=$1 AND c.space_id IS NOT NULL
@@ -79,7 +85,17 @@ async function readAgencyFeed(actorId) {
     const allowedStarts = await Promise.all([0,1,2].map(n => canContactBothOwners(actorId,n)));
     const visible = new Set(ids);
     quota.unlocked = quota.unlocked.filter(u => visible.has(u.requestSpaceId) && visible.has(u.offerSpaceId));
-    return { version:'ME06', actorId, spaces, full, allowedStarts, quota };
+    // A fingerprint of this actor's visible rows, current chat capability,
+    // capacity and receipts. No server cache or reusable authorization token.
+    const hash = createHash('sha256');
+    hash.update(JSON.stringify([actorId,allowedStarts,quota,full.sort()]));
+    for (const row of spaces) {
+      hash.update(JSON.stringify([row.id,row.rowVersion,row.ownerId,row.ownerIsApprovedAgent,
+        row.agencyNetworkConsent,row.networkPending,row.networkNeedsStart]));
+      row.rowVersion = undefined;
+    }
+    const meta = {version:'ME06',actorId,revision:hash.digest('hex')};
+    return revisionOnly ? meta : {...meta,spaces,full,allowedStarts,quota};
   } catch (error) {
     await client.query('ROLLBACK').catch(()=>{});
     throw error;

@@ -55,8 +55,50 @@ const result = checks => {
  return {version:VERSION,status,eligible:status==='compatible',score:status==='compatible'?100:null,
    coverage:checks.length?Math.round(100*matched.length/checks.length):0,matched,conflicts,unknown,checks};
 };
-export function evaluatePair(requestInput,offerInput,{officeAgentId=null}={}) {
- const r=normalizeListing(requestInput),o=normalizeListing(offerInput),checks=[];
+// Prepared profiles are read-only and local to one snapshot. Public one-off
+// calls still project current input on every call, including server authorization.
+function prepare(input) {
+ const row=normalizeListing(input);
+ let metadata,profile,term;
+ return {row,
+   get metadata() {
+     if(metadata===undefined) metadata=readDemandMetadata(row.category,row.description) ?? null;
+     return metadata;
+   },
+   get profile() {
+     if(profile!==undefined) return profile;
+     profile=toSpaceProfile(row);
+     if(!profile) return profile;
+     profile.city=null;
+     if(row.listingType==='wanted'){
+       profile.maxRentRial=null;
+       profile.maxDepositRial=null;
+     } else {
+       const beds=row.category==='villa'?row.villaDetails.bedrooms:row.residentialDetails.bedrooms;
+       if((row.category==='villa'||row.category==='residential')&&declared(beds)&&String(beds).trim()==='0') profile.bedrooms=0;
+     }
+     return profile;
+   },
+   get term() { return term ??= readRentalTermSnapshot(row); }
+ };
+}
+export function createPairReader() {
+ const cache=new WeakMap();
+ function project(input) {
+   if(!input || typeof input!=='object') return prepare(input);
+   if(!cache.has(input)) cache.set(input,prepare(input));
+   return cache.get(input);
+ }
+ return (request,offer,context)=>{
+   const left=project(request),right=project(offer);
+   return {left,right,base:comparePrepared(left,right,context)};
+ };
+}
+export function evaluatePair(requestInput,offerInput,context) {
+ return comparePrepared(prepare(requestInput),prepare(offerInput),context);
+}
+function comparePrepared(left,right,{officeAgentId=null}={}) {
+ const r=left.row,o=right.row,checks=[];
  const record=(code,state)=>{if(!checks.some(x=>x.code===code))checks.push({code,state});};
  const compare=(code,need,actual,fn=(a,b)=>a===b)=>record(code,!declared(actual)?'unknown':fn(need,actual)?'match':'conflict');
  const checkOptional=(code,need,actual,fn)=>{if(declared(need)&&need!=='any')compare(code,need,actual,fn);};
@@ -71,19 +113,13 @@ export function evaluatePair(requestInput,offerInput,{officeAgentId=null}={}) {
  if(r.id&&o.id&&r.id===o.id)record('distinct-listings','conflict');
  if(checks.some(x=>x.state==='conflict'))return result(checks);
  record('city',cityDecision(r,o));
- const m=readDemandMetadata(r.category,r.description),a=attrs(o),c=r.category;
+ const m=left.metadata,a=attrs(o),c=r.category;
  if(!m)record('structured-request','unknown');else record('structured-request','match');
  if(!Object.keys(a).length)record('structured-offer','unknown');else record('structured-offer','match');
  // Work on independent profiles, never mutate stored records. Monetary checks are
  // deliberately removed from the historical compatibility adapter: new finance below.
- const rp=toSpaceProfile(r),op=toSpaceProfile(o);
+ const rp=left.profile,op=right.profile;
  if(!rp||!op){record('profile','unknown');return result(checks);}
- // The catalogue decision above is authoritative, including unknown legacy names.
- rp.city=null;op.city=null;
- rp.maxRentRial=null;rp.maxDepositRial=null;
- // A zero bedroom is a valid studio count, not missing data.
- const beds=c==='villa'?o.villaDetails.bedrooms:o.residentialDetails.bedrooms;
- if((c==='villa'||c==='residential')&&declared(beds)&&String(beds).trim()==='0')op.bedrooms=0;
  if(rp.minAreaSqm!==null&&rp.maxAreaSqm!==null&&rp.minAreaSqm>rp.maxAreaSqm)record('invalid-area-range','conflict');
  // Existing category-specific checks are reused, but term/finance handled centrally.
  // Free-text and ambiguous enumerations stay under review.
@@ -113,7 +149,7 @@ export function evaluatePair(requestInput,offerInput,{officeAgentId=null}={}) {
  // price is the entire contract. For special transaction types, only manual review.
  const special=c==='shop'&&(meta.transferType==='key_money'||a.transferType==='key_money')||c==='land'&&(meta.transactionKind==='crop_share'||meta.paymentType==='crop_share'||a.transactionKind==='crop_share'||a.paymentType==='crop_share');
  if(special){record('special-transaction-review','unknown');return result(checks);}
- const rt=readRentalTermSnapshot(r),ot=readRentalTermSnapshot(o);
+ const rt=left.term,ot=right.term;
  const term=rt.profile.primaryTerm,ownerTerm=ot.profile.primaryTerm;
  if(!rt.ok||!ot.ok||!term||!ownerTerm){record('rental-term','unknown');return result(checks);}
  if(term!==ownerTerm){record('rental-term',ot.profile.canNegotiateOtherTerm===true&&['short','long'].includes(term)&&['short','long'].includes(ownerTerm)?'unknown':'conflict');return result(checks);}
@@ -149,7 +185,11 @@ export function rankCandidates(request,offers=[]) {
  * facts from its own transaction, including agent approval and listing locks. */
 export function evaluateNetworkPair(request,offer,agent={}) {
  const r=normalizeListing(request),o=normalizeListing(offer),base=evaluatePair(r,o);
- const checks=[...base.checks];
+ return result([...base.checks,...networkChecks(r,o,agent)]);
+}
+// Both ranked and basic evaluations use exactly these additional policy checks.
+export function networkChecks(r,o,agent) {
+ const checks=[];
  const check=(code,state)=>checks.push({code,state});
  check('agent-approved',agent.id&&agent.approved===true&&agent.active===true?'match':'conflict');
  for(const [key,x] of [['request',r],['offer',o]]){
@@ -157,5 +197,5 @@ export function evaluateNetworkPair(request,offer,agent={}) {
   check(`${key}-ordinary-owner`,x.ownerIsApprovedAgent===false?'match':x.ownerIsApprovedAgent===true?'conflict':'unknown');
   check(`${key}-third-party`,x.ownerId&&agent.id?x.ownerId!==agent.id?'match':'conflict':'unknown');
  }
- return result(checks);
+ return checks;
 }

@@ -1,7 +1,6 @@
 /** ME02: offline refinement of ME01; live call sites are deliberately untouched. */
-import {evaluatePair,normalizeListing,requestFinance,evaluateNetworkPair} from './engine.mjs';
-import {readDemandMetadata,numericOrNull} from '../../src/utils/spaceProfile.js';
-import {readRentalTermSnapshot} from '../../src/utils/rentalTermBridge.js';
+import {createPairReader,requestFinance,networkChecks} from './engine.mjs';
+import {numericOrNull} from '../../src/utils/spaceProfile.js';
 import {CATEGORY_WEIGHTS,RANKING_POLICY,groupFor} from './policy-me02.mjs';
 export const VERSION='2.0.0-candidate.2';
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
@@ -20,26 +19,38 @@ const floorPreference=(need,details)=>{
 };
 const weightedCoverage=(checks,category)=>{
  const weights=CATEGORY_WEIGHTS[category];if(!weights)return 0;
+ // Classify each check once. Preserve the policy's weight iteration order.
+ const counts=Object.create(null);
+ for(const check of checks){
+  const key=groupFor(check.code);
+  const c=counts[key] ??= {total:0,met:0};
+  c.total++;
+  if(check.state==='match')c.met++;
+ }
  let total=0,credit=0;
  for(const [group,weight] of Object.entries(weights)){
-  const subset=checks.filter(x=>groupFor(x.code)===group);if(!subset.length)continue;
-  total+=weight;credit+=weight*subset.filter(x=>x.state==='match').length/subset.length;
+  const c=counts[group];if(!c)continue;
+  total+=weight;credit+=weight*c.met/c.total;
  }
  return total?Math.round(100*credit/total):0;
 };
-function financialHeadroom(r,o,m,checks){
- const rt=readRentalTermSnapshot(r),ot=readRentalTermSnapshot(o);
+function financialHeadroom(left,right,m,checks){
+ const r=left.row,rt=left.term,ot=right.term;
  if(!rt.ok||!ot.ok||rt.profile.primaryTerm!==ot.profile.primaryTerm)return [];
  const f=requestFinance(r.category,m,rt.profile.primaryTerm),p=ot.profile;
  return [['rent-budget',f.rate,p.rateAmountRial],['lease-deposit-budget',f.deposit,p.leaseDepositRial],['security-hold-budget',f.hold,p.securityHoldRial]].flatMap(([code,limit,amount])=>
   checks.some(x=>x.code===code&&x.state==='match')&&Number.isFinite(limit)&&limit>0&&Number.isFinite(amount)&&amount>=0&&amount<=limit?[{code,value:bounded((limit-amount)/limit)}]:[]);
 }
 export function evaluateRankedPair(request,offer,context){
- const r=normalizeListing(request),o=normalizeListing(offer),base=evaluatePair(r,o,context);
+ return refine(createPairReader()(request,offer,context));
+}
+function refine({left,right,base},agent,confirmedOnly=false) {
+ if(confirmedOnly && base.status==='incompatible')return null;
+ const r=left.row,o=right.row;
  const checks=new Map(base.checks.map(x=>[x.code,{...x}])),preferences=[];
  const set=(code,state)=>checks.set(code,{code,state});
  const replaceReview=(code,state)=>{if(checks.get(code)?.state==='unknown')set(code,state);};
- const m=object(readDemandMetadata(r.category,r.description)),a=typed(o);
+ const m=object(left.metadata),a=typed(o);
  // Do not reinterpret early invalid pairs; additional checks cannot resurrect them.
  if(base.status!=='incompatible'){
   if(r.category==='residential'&&['ground','low','upper','last'].includes(m.floorPreference)){
@@ -78,13 +89,18 @@ export function evaluateRankedPair(request,offer,context){
  }
  // Explicit legal hold is handled conservatively even in shadow recommendations.
  if(r.legalHold===true)set('request-legal-hold','conflict');if(o.legalHold===true)set('offer-legal-hold','conflict');
- return finalize(r,o,m,[...checks.values()],preferences);
+ const all=[...checks.values()];
+ if(agent!==undefined) all.push(...networkChecks(r,o,agent));
+ if(confirmedOnly && all.some(x=>x.state!=='match'))return null;
+ return finalize(left,right,m,all,preferences);
 }
-function finalize(r,o,m,checks,preferences){
+function finalize(left,right,m,checks,preferences){
+ const r=left.row;
  const matched=checks.filter(x=>x.state==='match').map(x=>x.code),conflicts=checks.filter(x=>x.state==='conflict').map(x=>x.code),unknown=checks.filter(x=>x.state==='unknown').map(x=>x.code);
  const status=conflicts.length?'incompatible':unknown.length?'needs_review':'compatible';
- const evidenceCoverage=weightedCoverage(checks,r.category);
- const margins=status==='compatible'?financialHeadroom(r,o,m,checks):[];
+ const evidenceCoverage=status==='compatible' && checks.length && Object.hasOwn(CATEGORY_WEIGHTS,r.category)
+   ? 100 : weightedCoverage(checks,r.category);
+ const margins=status==='compatible'?financialHeadroom(left,right,m,checks):[];
  // Index is NOT a probability or eligibility threshold. Explicit soft preference
  // gets 20% when present; comparable price headroom gets at most 10%.
  const pWeight=preferences.length?RANKING_POLICY.preferenceWeight:0;
@@ -100,8 +116,15 @@ export function rankRefinedCandidates(request,offers=[]){
  return offers.map(offer=>({offerId:offer?.id??null,...evaluateRankedPair(request,offer)})).sort((a,b)=>order[a.status]-order[b.status]||((b.rankIndex??-1)-(a.rankIndex??-1))||(a.status==='needs_review'?b.evidenceCoverage-a.evidenceCoverage:0)||String(a.offerId??'').localeCompare(String(b.offerId??''),'en'));
 }
 export function evaluateRankedNetworkPair(request,offer,agent={}){
- const r=normalizeListing(request),o=normalizeListing(offer),v=evaluateRankedPair(r,o),base=evaluateNetworkPair(r,o,agent);
- // Network rules can only narrow eligibility, never make a pair compatible.
- const extra=base.checks.filter(x=>x.code==='agent-approved'||/^(request|offer)-(network-consent|ordinary-owner|third-party)$/.test(x.code));
- return finalize(r,o,object(readDemandMetadata(r.category,r.description)),[...v.checks,...extra],v.preferences);
+ return refine(createPairReader()(request,offer),agent);
+}
+
+// Only callers holding an immutable set of display rows share preprocessing.
+// A new feed creates a new reader. No verdict is shared across actors or edits.
+export function createRankingBatch() {
+ const read=createPairReader();
+ return {
+   direct:(r,o,context)=>refine(read(r,o,context)),
+   confirmedNetwork:(r,o,agent)=>refine(read(r,o),agent,true)
+ };
 }

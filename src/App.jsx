@@ -354,7 +354,11 @@ function App() {
     setProfileLoading(false);
   }, [user]);
 
+  // These pages use the private, consent-filtered feed. Resume the public
+  // loader on navigation to a route that consumes public spaces.
+  const usesAgencyFeed = /^\/agency(?:\/(?:applicants|collaboration))?\/?$/.test(pathname);
   useEffect(() => {
+    if (usesAgencyFeed) return;
     let active = true;
 
     const loadSpaces = async () => {
@@ -380,7 +384,7 @@ function App() {
       active = false;
       window.removeEventListener("fazajoo:spaces-changed", loadSpaces);
     };
-  }, []);
+  }, [usesAgencyFeed]);
 
   const deleteParking = (id) => {
     setParkings((currentParkings) =>
