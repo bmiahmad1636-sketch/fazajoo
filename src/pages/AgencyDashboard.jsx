@@ -86,7 +86,7 @@ function MatchGroup({ items = [], activeTab, networkState = {} }) {
         <span className="ag01-connector" aria-hidden="true">↔</span>
         <AgencySpace item={myFile ? request : offer} label={myFile ? "متقاضی مناسب" : network ? "فایل شبکه" : office ? "فایل مناسب دفتر شما" : "بهترین فایل پیشنهادی"} kind={myFile ? "wanted" : "offer"} canOpen={unlocked} workContact={!office}/>
       </div>
-      <div className="ag01-pair-foot"><AgencyReasons reasons={reasons} issues={issues}/>{!network && !office && (myFile ? request.ownerIsApprovedAgent : offer.ownerIsApprovedAgent) === true && <Link className="ag01-secondary" to={`/agency/collaboration?spaceId=${encodeURIComponent(myFile ? request.id : offer.id)}`}>بررسی همکاری با همکار</Link>}{network && !unlocked && <button className="ag01-primary" type="button" disabled={Boolean(networkState.unlockingKey) || !networkState.ready} onClick={() => networkState.unlock(request.id, offer.id)}>{networkState.unlockingKey === key ? "در حال دریافت..." : "دریافت فرصت"}</button>}</div>
+      <div className="ag01-pair-foot"><AgencyReasons reasons={reasons} issues={issues}/>{!network && !office && (myFile ? request.ownerIsApprovedAgent : offer.ownerIsApprovedAgent) === true && <Link className="ag01-secondary" to={`/agency/collaboration?spaceId=${encodeURIComponent(myFile ? request.id : offer.id)}`}>بررسی همکاری با همکار</Link>}{network && !unlocked && <button className="ag01-primary" type="button" disabled={Boolean(networkState.unlockingKey) || !networkState.ready || !request.matchRevision || !offer.matchRevision} onClick={() => networkState.unlock(request, offer)}>{networkState.unlockingKey === key ? "در حال دریافت..." : "دریافت فرصت"}</button>}</div>
       {!network && candidates.length > 1 && <Alternatives candidates={candidates} office={office} activeTab={activeTab}/>}
     </article>;
   })}</div>;
@@ -177,7 +177,10 @@ function AgencyDashboard({ currentUser = null }) {
   const isNetworkUnlocked = (requestId, offerId) =>
     unlockedKeys.has(`${requestId}:${offerId}`);
 
-  const unlockNetworkOpportunity = async (requestId, offerId) => {
+  const unlockNetworkOpportunity = async (request, offer) => {
+    // Capture the exact rows rendered by this card, never a later feed.
+    const { id: requestId, matchRevision: requestRevision } = request;
+    const { id: offerId, matchRevision: offerRevision } = offer;
     const key = `${requestId}:${offerId}`;
     try {
       setUnlockingKey(key);
@@ -188,7 +191,7 @@ function AgencyDashboard({ currentUser = null }) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${getAuthToken()}`,
         },
-        body: JSON.stringify({ requestSpaceId: requestId, offerSpaceId: offerId }),
+        body: JSON.stringify({ requestSpaceId: requestId, offerSpaceId: offerId, requestRevision, offerRevision }),
       });
       const data = await response.json();
       if (!response.ok || !data?.ok) throw new Error(data?.message || "دریافت فرصت انجام نشد.");
@@ -222,6 +225,14 @@ function AgencyDashboard({ currentUser = null }) {
     setPage(1);
     setNetworkError("");
     if (feed) revalidate();
+  }
+
+  function openPage(next) {
+    // Same render hides the current list and requests a revision check.
+    // The worker can prepare the next page, but cannot publish it yet.
+    setNetworkError("");
+    revalidate();
+    setPage(next);
   }
 
   const activeConfig = TAB_CONFIG[activeTab];
@@ -275,7 +286,7 @@ function AgencyDashboard({ currentUser = null }) {
         loading || networkBusy ? <p role="status">در حال بررسی فرصت‌ها…</p> :
         <MatchGroup items={visible.items} activeTab={activeTab} networkState={{ isUnlocked: isNetworkUnlocked, unlock: unlockNetworkOpportunity, unlockingKey, ready: networkQuota?.matchingVersion === "ME04" && networkQuota.contactGuard === "ME05" && networkQuota.totalRemaining > 0 }}/> }
       {activeTab === "network" && networkQuota?.totalRemaining === 0 && <p role="status">سهمیهٔ جدیدی باقی نمانده است. فرصت‌های معتبر قبلی همچنان در دسترس‌اند.</p>}
-      {visible && <AgencyPager data={visible} onPage={setPage}/>}
+      {visible && <AgencyPager data={visible} onPage={openPage}/>}
     </section>
   </AgencyShell>;
 }

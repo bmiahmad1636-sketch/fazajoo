@@ -217,7 +217,8 @@ router.post("/network/unlock", async (req, res) => {
     const result = await unlockNetworkOpportunity(
       req.user.id,
       requestSpaceId,
-      offerSpaceId
+      offerSpaceId,
+      { requestRevision: req.body?.requestRevision, offerRevision: req.body?.offerRevision }
     );
 
     const quota = await getNetworkQuota(req.user.id);
@@ -228,7 +229,7 @@ router.post("/network/unlock", async (req, res) => {
       quota,
     });
   } catch (error) {
-    if (error.code === "NETWORK_CONTACT_UNAVAILABLE") {
+    if (error.code === "NETWORK_CONTACT_UNAVAILABLE" || error.code === "NETWORK_PAIR_CHANGED") {
       return res.status(409).json({ ok: false, code: error.code, message: error.message });
     }
     if ([400,402,403,409].includes(error.status)) {

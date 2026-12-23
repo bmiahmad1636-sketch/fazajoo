@@ -5,6 +5,8 @@ const { assertEligibleNetworkPair } = require("./networkMatchME04.cjs");
 const { canContactBothOwners } = require("../middleware/chatRateLimit.middleware");
 const { lockParticipants, assertNetworkContact } = require("./networkContactME05.cjs");
 
+const { rowVersionSQL, assertSeenPair } = require("./networkRevisionME09.cjs");
+
 let schemaReady = false;
 
 async function ensureNetworkOpportunitySchema() {
@@ -118,7 +120,7 @@ async function getNetworkQuota(userId) {
   }
 }
 
-async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
+async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId, seen) {
   await ensureNetworkOpportunitySchema();
   const client = await pool.connect();
 
@@ -133,7 +135,7 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
       `SELECT s.id, s.listing_type, s.status, s.owner_id, s.agency_network_consent,
               s.category, s.city, s.area, s.price, s.price_type, s.description,
               s.space_attributes, s.residential_details, s.villa_details,
-              s.garden_details, s.shop_details, s.legal_hold,
+              s.garden_details, s.shop_details, s.legal_hold, ${rowVersionSQL},
               u.is_active AS owner_active,
               (u.is_active AND u.account_type = 'agent' AND u.agency_status = 'approved') AS owner_is_approved_agent
        FROM spaces s JOIN users u ON u.id=s.owner_id
@@ -188,7 +190,10 @@ async function unlockNetworkOpportunity(userId, requestSpaceId, offerSpaceId) {
       return { alreadyUnlocked: true, creditSource: existing.rows[0].credit_source };
     }
 
+    // Already paid pairs above stay idempotent. Both listings are locked
+    // until commit, so neither can change between this check and the debit.
     await assertEligibleNetworkPair(requestSpace, offerSpace, userId);
+    assertSeenPair(userId, requestSpace, offerSpace, seen);
 
     await client.query(
       `INSERT INTO agency_network_opportunities

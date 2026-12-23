@@ -7,6 +7,7 @@ const { canContactBothOwners } = require('../middleware/chatRateLimit.middleware
 // The dashboard is a snapshot, never an authorization. All writes still use
 // their own current admission, locks, consent, quota and capacity checks.
 const { createHash } = require('node:crypto');
+const { rowVersionSQL, listingRevision } = require('./networkRevisionME09.cjs');
 const details = `
   s.title,s.custom_category AS "customCategory",s.category_label AS "categoryLabel",
   s.city,s.status,s.area,s.price,s.price_type AS "priceType",s.description,
@@ -17,7 +18,7 @@ const details = `
 // changes on edits, even when a title or a price is edited in place.
 const listings = revisionOnly => `SELECT s.id,s.owner_id AS "ownerId",s.listing_type AS "listingType",
   ${revisionOnly ? '' : details}
-  s.category,s.xmin::text AS "rowVersion",s.agency_network_consent AS "agencyNetworkConsent",
+  s.category,${rowVersionSQL},s.agency_network_consent AS "agencyNetworkConsent",
   (u.account_type='agent' AND u.agency_status='approved') AS "ownerIsApprovedAgent"
  FROM spaces s JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE
  WHERE s.status='active' AND s.legal_hold IS FALSE AND s.listing_type IN ('wanted','offer')
@@ -92,6 +93,7 @@ async function readAgencyFeed(actorId, revisionOnly=false) {
     for (const row of spaces) {
       hash.update(JSON.stringify([row.id,row.rowVersion,row.ownerId,row.ownerIsApprovedAgent,
         row.agencyNetworkConsent,row.networkPending,row.networkNeedsStart]));
+      if (!revisionOnly && visible.has(row.id)) row.matchRevision = listingRevision(actorId, row);
       row.rowVersion = undefined;
     }
     const meta = {version:'ME06',actorId,revision:hash.digest('hex')};

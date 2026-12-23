@@ -69,8 +69,12 @@ test('ranking order invariant under input reversal',()=>{const a={...o,id:'a'},z
 test('server guard rejects missing owners, withdrawn consent, legal hold, amount, category and unknown terms',async()=>{for(const bad of [{...sql(o),owner_active:false},{...sql(o),agency_network_consent:false},{...sql(o),legal_hold:true},{...sql(o),space_attributes:{}},{...sql(o),category:'villa'},{...sql(o),space_attributes:{...o.spaceAttributes,values:{...o.spaceAttributes.values,shortRateRial:'1001'}}}])await assert.rejects(assertEligibleNetworkPair(sql(r),bad,'agent'),{status:409});});
 // Run real service with a transaction double; no PostgreSQL credentials or data.
 const poolPath=require.resolve('../backend/src/db/pool.js');
+const {listingRevision}=require('../backend/src/services/networkRevisionME09.cjs');
 const servicePath=require.resolve('../backend/src/services/networkOpportunity.service.js');
-function transaction({request=sql(r),offer=sql(o),already=false,repeated=false,count=0,free=2,paid=1,failInsert=false,approved=true}={}){
+function transaction({request=sql(r),offer=sql(o),already=false,repeated=false,count=0,free=2,paid=1,failInsert=false,approved=true,seen}={}){
+ request={...request,rowVersion:'1/100'};
+ offer={...offer,rowVersion:'2/101'};
+ const versions=seen===undefined ? {requestRevision:listingRevision('agent',request),offerRevision:listingRevision('agent',offer)} : seen;
  const events=[];let reads=0;const result=(rows=[])=>({rows,rowCount:rows.length});
  const client={async query(q){q=String(q).replace(/\s+/g,' ').trim();events.push(q);
  if(q==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return result();
@@ -91,7 +95,7 @@ function transaction({request=sql(r),offer=sql(o),already=false,repeated=false,c
  if(q.startsWith('UPDATE agency_network_opportunities'))return result();throw Error('unexpected query '+q);
  },release(){events.push('RELEASE');}};
  require.cache[poolPath]={id:poolPath,filename:poolPath,loaded:true,exports:{pool:{query:async()=>result(),connect:async()=>client}}};delete require.cache[servicePath];
- const {unlockNetworkOpportunity}=require(servicePath);return {events,run:()=>unlockNetworkOpportunity('agent',request.id,offer.id)};
+ const {unlockNetworkOpportunity}=require(servicePath);return {events,run:()=>unlockNetworkOpportunity('agent',request.id,offer.id,versions)};
 }
 const debit=events=>events.filter(x=>x.startsWith('UPDATE agency_network_credits'));
 test('real service revalidates current rows before credit deduction and uses locks',async()=>{const t=transaction();assert.deepEqual(await t.run(),{alreadyUnlocked:false,creditSource:'free'});assert.equal(debit(t.events).length,1);assert.ok(t.events.find(x=>x.includes('FOR SHARE OF s, u')));assert.ok(t.events.find(x=>x.includes('FOR UPDATE')&&x.includes('agency_network_opportunities')));assert.ok(t.events.includes('COMMIT'));});

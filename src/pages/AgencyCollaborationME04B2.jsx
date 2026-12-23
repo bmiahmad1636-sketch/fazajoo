@@ -22,7 +22,7 @@ async function api(path='', options={}) {
 const pairKey=(r,o)=>`${r}:${o}`;
 export default function AgencyCollaborationME04B2({currentUser}) {
   const actor=currentUser?.uid;
-  const {parkings, refresh:refreshFeed, failed, loading}=useAgencyFeed(actor);
+  const {parkings, refresh:refreshFeed, revalidate, failed, loading}=useAgencyFeed(actor);
   const [searchParams,setSearchParams]=useSearchParams();
   const spaceFilter=searchParams.get('spaceId')||'';
   const tabParam=searchParams.get('tab')||'';
@@ -100,7 +100,11 @@ export default function AgencyCollaborationME04B2({currentUser}) {
         <div className="me04b2-actions">{p.status==='pending'&&(p.incoming?<><button className="ag01-primary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'accept'},'همکاری پذیرفته شد. از بخش همکاری‌های پذیرفته‌شده گفتگو را باز کنید.')}>پذیرش همکاری</button><button className="ag01-secondary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'reject'},'پیشنهاد رد شد.')}>رد پیشنهاد</button></>:<button className="ag01-secondary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'cancel'},'پیشنهاد لغو شد.')}>لغو پیشنهاد</button>)}{p.status==='accepted'&&p.chatId&&<Link className="ag01-primary" to={`/chat/${p.requestId}?conversationId=${p.chatId}&chatType=agency`}>ورود به گفتگوی کاری</Link>}</div>
       </article>)}
       </div>}
-      {loaded&&<AgencyPager data={visible} onPage={setPage}/>}
+      {loaded && (tab !== "opportunities" || (!loading && !failed)) &&
+        <AgencyPager data={visible} onPage={next => {
+          if (tab === "opportunities") revalidate();
+          setPage(next);
+        }}/>}
     </section>
   </AgencyShell>;
 }

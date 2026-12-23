@@ -16,7 +16,7 @@ import "./AgencyApplicantsME04B1.css";
 function AgencyApplicants({
   currentUser = null,
 }) {
-  const { parkings, refresh, failed, loading } = useAgencyFeed(currentUser?.uid);
+  const { parkings, refresh, revalidate, failed, loading } = useAgencyFeed(currentUser?.uid);
   const [page, setPage] = useState(1);
   const [selectedCity, setSelectedCity] =
     useState("");
@@ -166,7 +166,7 @@ function AgencyApplicants({
           {summary?.description && <details className="ag01-alternatives"><summary>توضیحات درخواست</summary><p>{summary.description}</p></details>}
         </article>;
       })}</div> : <div className="ag01-empty"><span aria-hidden="true">⌕</span><h3>متقاضی مطابق این فیلتر پیدا نشد</h3><p>فیلترها را تغییر دهید یا همه متقاضیان را ببینید.</p><button className="ag01-secondary" type="button" onClick={clearFilters}>نمایش همه متقاضیان</button></div>}
-      <AgencyPager data={visible} onPage={setPage}/>
+      {!loading && !failed && <AgencyPager data={visible} onPage={next => { revalidate(); setPage(next); }}/> }
     </section>
   </AgencyShell>;
 }
