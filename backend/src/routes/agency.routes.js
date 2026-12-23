@@ -133,6 +133,21 @@ router.get("/public/:userId", async (req, res) => {
 });
 
 router.use(requireAuth);
+
+router.get("/matching", async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  const denied = () => res.status(403).json({ok:false, message:"دسترسی به پنل مشاور تأیید نشد."});
+  if (req.user.account_type !== "agent" || req.user.agency_status !== "approved") return denied();
+  try {
+    const { readAgencyFeed } = require("../services/agencyVisibilityME06.cjs");
+    return res.json({ok:true, ...await readAgencyFeed(req.user.id)});
+  } catch (error) {
+    if (error.status === 403) return denied();
+    console.error("agency matching unavailable", error.code || "unknown");
+    return res.status(503).json({ok:false, message:"تأیید فرصت‌ها ممکن نشد. دوباره تلاش کنید."});
+  }
+});
+
 router.use("/collaboration", require("./agencyCollaborationME04B2.routes"));
 
 // سهمیه فرصت‌های شبکه مشاور تأییدشده

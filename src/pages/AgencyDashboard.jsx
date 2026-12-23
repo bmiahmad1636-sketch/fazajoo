@@ -5,7 +5,8 @@ import {
   getCategoryLabel,
 } from "../utils/matchingEngine";
 
-import { buildAgencyDashboardME04 } from "../utils/agencyMatchME04.js";
+import { useAgencyFeed } from "../services/useAgencyFeedME06.js";
+import { buildAgencyDashboardME04, visibleNetworkME06 } from "../utils/agencyMatchME04.js";
 import { AgencyShell, AgencyPager, AgencySpace, AgencyScore, AgencyReasons, agencyPage } from "./AgencyWorkspaceAG01.jsx";
 import "./AgencyWorkspaceAG01.css";
 import { API_BASE_URL } from "../config/api";
@@ -76,18 +77,19 @@ function MatchGroup({ items = [], activeTab, networkState = {} }) {
       <div className="ag01-compare">
         <AgencySpace item={myFile ? offer : request} label={myFile ? "فایل شما" : network ? "متقاضی شبکه" : "متقاضی شما"} kind={myFile ? "offer" : "wanted"} canOpen={unlocked} workContact={network}/>
         <span className="ag01-connector" aria-hidden="true">↔</span>
-        <AgencySpace item={myFile ? request : offer} label={myFile ? "متقاضی مناسب" : network ? "فایل شبکه" : office ? "فایل مناسب دفتر شما" : "بهترین فایل پیشنهادی"} kind={myFile ? "wanted" : "offer"} canOpen={unlocked} workContact={network}/>
+        <AgencySpace item={myFile ? request : offer} label={myFile ? "متقاضی مناسب" : network ? "فایل شبکه" : office ? "فایل مناسب دفتر شما" : "بهترین فایل پیشنهادی"} kind={myFile ? "wanted" : "offer"} canOpen={unlocked} workContact={!office}/>
       </div>
-      <div className="ag01-pair-foot"><AgencyReasons reasons={reasons} issues={issues}/>{!network && !office && (myFile ? request.ownerIsApprovedAgent : offer.ownerIsApprovedAgent) === true && <Link className="ag01-secondary" to="/agency/collaboration">بررسی همکاری با همکار</Link>}{network && !unlocked && <button className="ag01-primary" type="button" disabled={Boolean(networkState.unlockingKey) || !networkState.ready} onClick={() => networkState.unlock(request.id, offer.id)}>{networkState.unlockingKey === key ? "در حال دریافت..." : "دریافت فرصت"}</button>}</div>
-      {!network && candidates.length > 1 && <details className="ag01-alternatives"><summary>فایل‌های پیشنهادی دیگر ({faNumber(candidates.length-1)})</summary>{candidates.slice(1).map(candidate => <div className="ag01-alternative" key={candidate.offer.id}><AgencySpace item={candidate.offer} label={office ? "فایل دیگر دفتر شما" : "آگهی پیشنهادی"} kind="offer" canOpen/><AgencyScore score={candidate.rankIndex} status={candidate.status}/><AgencyReasons reasons={candidate.reasons || []} issues={candidate.issues}/></div>)}</details>}
+      <div className="ag01-pair-foot"><AgencyReasons reasons={reasons} issues={issues}/>{!network && !office && (myFile ? request.ownerIsApprovedAgent : offer.ownerIsApprovedAgent) === true && <Link className="ag01-secondary" to={`/agency/collaboration?spaceId=${encodeURIComponent(myFile ? request.id : offer.id)}`}>بررسی همکاری با همکار</Link>}{network && !unlocked && <button className="ag01-primary" type="button" disabled={Boolean(networkState.unlockingKey) || !networkState.ready} onClick={() => networkState.unlock(request.id, offer.id)}>{networkState.unlockingKey === key ? "در حال دریافت..." : "دریافت فرصت"}</button>}</div>
+      {!network && candidates.length > 1 && <details className="ag01-alternatives"><summary>فایل‌های پیشنهادی دیگر ({faNumber(candidates.length-1)})</summary>{candidates.slice(1).map(candidate => <div className="ag01-alternative" key={candidate.offer.id}><AgencySpace item={candidate.offer} label={office ? "فایل دیگر دفتر شما" : "آگهی پیشنهادی"} kind="offer" canOpen workContact={activeTab === "my-requests"}/><AgencyScore score={candidate.rankIndex} status={candidate.status}/><AgencyReasons reasons={candidate.reasons || []} issues={candidate.issues}/></div>)}</details>}
     </article>;
   })}</div>;
 }
 
-function AgencyDashboard({ parkings = [], currentUser = null }) {
+function AgencyDashboard({ currentUser = null }) {
   const [activeTab, setActiveTab] = useState("my-offers");
   const [page, setPage] = useState(1);
-  const [networkQuota, setNetworkQuota] = useState(null);
+  const { feed, parkings, refresh, failed, loading } = useAgencyFeed(currentUser?.uid);
+  const networkQuota = feed?.quota;
   const [networkError, setNetworkError] = useState("");
   const [unlockingKey, setUnlockingKey] = useState("");
   const [purchaseConfig, setPurchaseConfig] = useState(null);
@@ -96,24 +98,6 @@ function AgencyDashboard({ parkings = [], currentUser = null }) {
   const [purchaseMessage, setPurchaseMessage] = useState("");
   const [walletBalance, setWalletBalance] = useState(null);
   const [pendingPurchaseKey, setPendingPurchaseKey] = useState(null);
-
-  const loadNetworkQuota = async () => {
-    try {
-      setNetworkError("");
-      const response = await fetch(`${getApiBase()}/agency/network/quota`, {
-        headers: { Authorization: `Bearer ${getAuthToken()}` },
-      });
-      const data = await response.json();
-      if (!response.ok || !data?.ok) throw new Error(data?.message || "دریافت سهمیه انجام نشد.");
-      setNetworkQuota(data);
-    } catch (error) {
-      setNetworkError(error.message || "دریافت سهمیه انجام نشد.");
-    }
-  };
-
-  useEffect(() => {
-    loadNetworkQuota();
-  }, []);
 
   const loadPurchaseData = async () => {
     try {
@@ -162,7 +146,8 @@ function AgencyDashboard({ parkings = [], currentUser = null }) {
       }
       setPendingPurchaseKey(null);
       setPurchaseMessage(data.alreadyPurchased ? "این خرید قبلاً ثبت شده بود؛ برداشت مجدد انجام نشد." : "خرید آزمایشی با موفقیت ثبت شد.");
-      await Promise.all([loadNetworkQuota(), loadPurchaseData()]);
+      refresh();
+      await loadPurchaseData();
     } catch (error) {
       setPurchaseMessage(error.message || "خطا در ثبت خرید. پیش از تلاش دوباره، سوابق کیف پول را بررسی کنید.");
     } finally {
@@ -198,17 +183,21 @@ function AgencyDashboard({ parkings = [], currentUser = null }) {
       });
       const data = await response.json();
       if (!response.ok || !data?.ok) throw new Error(data?.message || "دریافت فرصت انجام نشد.");
-      setNetworkQuota(data.quota);
+      // Re-read quota and opportunities together even after a stale attempt.
     } catch (error) {
       setNetworkError(error.message || "دریافت فرصت انجام نشد.");
     } finally {
+      refresh();
       setUnlockingKey("");
     }
   };
 
   const dashboardData = useMemo(
-    () => buildAgencyDashboardME04({ parkings, currentUser }),
-    [parkings, currentUser]
+    () => {
+      const result = buildAgencyDashboardME04({ parkings, currentUser });
+      return { ...result, networkOpportunities: visibleNetworkME06(result.networkOpportunities, feed) };
+    },
+    [parkings, currentUser, feed]
   );
 
   const tabItems = {
@@ -236,13 +225,13 @@ function AgencyDashboard({ parkings = [], currentUser = null }) {
   return <AgencyShell active="dashboard" title="میز کار مشاور" subtitle={`سلام ${displayName}؛ فایل‌ها و فرصت‌های مناسب را یکجا مدیریت کنید.`}
     stats={[["فایل‌های من", dashboardData.myOffers.length], ["درخواست‌های من", dashboardData.myRequests.length]]}>
     <nav className="ag01-tabs ag01-tabs--office" aria-label="بخش‌های تطبیق مشاور">
-      {Object.entries(TAB_CONFIG).map(([key,item]) => <button key={key} type="button" aria-pressed={activeTab === key} onClick={() => {setActiveTab(key); setPage(1);}}><span><small>{item.eyebrow}</small><strong>{item.title}</strong></span><b>{faNumber(tabCounts[key])}</b></button>)}
+      {Object.entries(TAB_CONFIG).map(([key,item]) => <button key={key} type="button" aria-pressed={activeTab === key} onClick={() => {setActiveTab(key); setPage(1); setNetworkError(""); refresh();}}><span><small>{item.eyebrow}</small><strong>{item.title}</strong></span><b>{faNumber(tabCounts[key])}</b></button>)}
     </nav>
     <section className="ag01-panel">
-      <header className="ag01-section-head"><div><h2>{activeConfig.title}</h2><p>{activeConfig.description}</p></div><span>{faNumber(tabCounts[activeTab])} نتیجه</span></header>
+      <header className="ag01-section-head"><div><h2>{activeConfig.title}</h2><p>{activeConfig.description}</p></div><button type="button" className="ag01-secondary" onClick={()=>{setNetworkError(""); refresh();}} disabled={loading || !!unlockingKey}>به‌روزرسانی فرصت‌ها</button></header>
       {activeTab === "network" && <>
-        <div className="ag01-quota"><div><small>سهمیه فرصت‌های شبکه</small><strong>{networkQuota ? `${faNumber(networkQuota.totalRemaining)} فرصت باقی‌مانده` : networkError ? "سهمیه نامشخص" : "در حال دریافت سهمیه..."}</strong><p>{networkQuota ? `${faNumber(networkQuota.freeRemaining)} رایگان${networkQuota.paidRemaining ? ` + ${faNumber(networkQuota.paidRemaining)} خریداری‌شده` : ""}` : "مشاهده خلاصه، سهمیه مصرف نمی‌کند."}</p></div>{!networkQuota && networkError && <button type="button" className="ag01-secondary" onClick={loadNetworkQuota}>تلاش دوباره</button>}</div>
-        <p className="ag01-note">مشاهده خلاصه رایگان است. برای دریافت هر فرصت جدید، ابتدا امکان گفتگوی کاری با هر دو طرف بررسی می‌شود. در صورت تأیید یک سهمیه مصرف می‌شود؛ هر فرصت حداکثر برای سه مشاور قابل دریافت است. فهرست اولیه ممکن است با تغییر آگهی‌ها یا ظرفیت به‌روز نباشد.</p>
+        <div className="ag01-quota"><div><small>سهمیه فرصت‌های شبکه</small><strong>{networkQuota ? `${faNumber(networkQuota.totalRemaining)} فرصت باقی‌مانده` : failed ? "سهمیه نامشخص" : "در حال دریافت سهمیه..."}</strong><p>{networkQuota ? `${faNumber(networkQuota.freeRemaining)} رایگان${networkQuota.paidRemaining ? ` + ${faNumber(networkQuota.paidRemaining)} خریداری‌شده` : ""}` : "مشاهده خلاصه، سهمیه مصرف نمی‌کند."}</p></div></div>
+        <p className="ag01-note">مشاهده خلاصه رایگان است. برای دریافت هر فرصت جدید، ابتدا امکان گفتگوی کاری با هر دو طرف بررسی می‌شود. در صورت تأیید یک سهمیه مصرف می‌شود؛ هر فرصت حداکثر برای سه مشاور قابل دریافت است. ظرفیت و اجازهٔ ارتباط هنگام دریافت دوباره بررسی می‌شوند.</p>
       </>}
               {activeTab === "network" && (
                 <details className="ag01-purchase agency-dashboard__quota-purchase">
@@ -268,9 +257,13 @@ function AgencyDashboard({ parkings = [], currentUser = null }) {
               )}
 
       {activeTab === "network" && networkQuota && (networkQuota.matchingVersion !== "ME04" || networkQuota.contactGuard !== "ME05") && <div className="ag01-error" role="alert">نسخه جدید کنترل تطبیق در سرور تأیید نشده است؛ دریافت فرصت موقتاً غیرفعال است.</div>}
+      {activeTab === "network" && feed && !feed.allowedStarts[2] && <p role="status">برخی فرصت‌های جدید به‌دلیل محدودیت موقت گفتگو نمایش داده نمی‌شوند. کمی بعد فهرست را به‌روز کنید.</p>}
       {activeTab === "network" && networkError && <div className="ag01-error" role="alert">{networkError}</div>}
       <p className="ag01-note">شاخص رتبه، احتمال موفقیت معامله نیست. موارد نیازمند بررسی در تطبیق‌های شخصی نمایش داده می‌شوند ولی وارد فرصت سهمیه‌دار نمی‌شوند.</p>
-      <MatchGroup items={visible.items} activeTab={activeTab} networkState={{ isUnlocked: isNetworkUnlocked, unlock: unlockNetworkOpportunity, unlockingKey, ready: networkQuota?.matchingVersion === "ME04" && networkQuota.contactGuard === "ME05" }}/>
+      {failed ? <div className="ag01-error" role="alert">فرصت‌ها تأیید نشدند. به‌روزرسانی فرصت‌ها را بزنید.</div> :
+        loading ? <p role="status">در حال بررسی فرصت‌ها…</p> :
+        <MatchGroup items={visible.items} activeTab={activeTab} networkState={{ isUnlocked: isNetworkUnlocked, unlock: unlockNetworkOpportunity, unlockingKey, ready: networkQuota?.matchingVersion === "ME04" && networkQuota.contactGuard === "ME05" && networkQuota.totalRemaining > 0 }}/> }
+      {activeTab === "network" && networkQuota?.totalRemaining === 0 && <p role="status">سهمیهٔ جدیدی باقی نمانده است. فرصت‌های معتبر قبلی همچنان در دسترس‌اند.</p>}
       <AgencyPager data={visible} onPage={setPage}/>
     </section>
   </AgencyShell>;

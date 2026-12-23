@@ -72,14 +72,7 @@ async function ensureCreditRow(client, userId) {
   );
 }
 
-async function getNetworkQuota(userId) {
-  await ensureNetworkOpportunitySchema();
-  const client = await pool.connect();
-
-  try {
-    await assertApprovedAgent(client, userId);
-    await ensureCreditRow(client, userId);
-
+async function readNetworkQuota(client, userId) {
     const quota = await client.query(
       `SELECT free_remaining, paid_remaining
        FROM agency_network_credits
@@ -95,7 +88,8 @@ async function getNetworkQuota(userId) {
       [userId]
     );
 
-    const row = quota.rows[0];
+    // Merely opening the dashboard must not issue credit or create a row.
+    const row = quota.rows[0] ?? { free_remaining: 10, paid_remaining: 0 };
     return {
       matchingVersion: "ME04",
       contactGuard: "ME05",
@@ -108,6 +102,17 @@ async function getNetworkQuota(userId) {
         createdAt: item.created_at,
       })),
     };
+}
+
+async function getNetworkQuota(userId) {
+  await ensureNetworkOpportunitySchema();
+  const client = await pool.connect();
+
+  try {
+    await assertApprovedAgent(client, userId);
+    await ensureCreditRow(client, userId);
+
+    return await readNetworkQuota(client, userId);
   } finally {
     client.release();
   }
@@ -354,6 +359,7 @@ async function grantPaidNetworkCredits(userId, amount) {
 }
 
 module.exports = {
+  assertApprovedAgent, readNetworkQuota,
   ensureNetworkOpportunitySchema,
   getNetworkQuota,
   unlockNetworkOpportunity,

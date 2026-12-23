@@ -133,7 +133,13 @@ function AgentRoute({
   profileLoading,
   children,
 }) {
-  if (authLoading || profileLoading) {
+  // Profile is derived in a later effect. Do not redirect a valid deep link
+  // (or render the previous account's panel) while that update is pending.
+  const profilePending = user && (!userProfile ||
+    userProfile.id !== (user.backendId || user.id || user.uid || "") ||
+    userProfile.accountType !== (user.accountType || "user") ||
+    userProfile.agencyStatus !== (user.agencyStatus || "none"));
+  if (authLoading || profileLoading || profilePending) {
     return (
       <div
         style={{
@@ -612,10 +618,7 @@ function App() {
               userProfile={userProfile}
               profileLoading={profileLoading}
             >
-              <AgencyDashboard
-                parkings={parkings}
-                currentUser={user}
-              />
+              <AgencyDashboard key={user?.uid} currentUser={user} />
             </AgentRoute>
           }
         />
@@ -625,7 +628,7 @@ function App() {
 
         <Route path="/agency/collaboration" element={
           <AgentRoute user={user} authLoading={authLoading} userProfile={userProfile} profileLoading={profileLoading}>
-            <AgencyCollaborationME04B2 parkings={parkings} currentUser={user} />
+            <AgencyCollaborationME04B2 key={user?.uid} currentUser={user} />
           </AgentRoute>
         } />
 
@@ -652,10 +655,7 @@ function App() {
               userProfile={userProfile}
               profileLoading={profileLoading}
             >
-              <AgencyApplicants
-                parkings={parkings}
-                currentUser={user}
-              />
+              <AgencyApplicants key={user?.uid} currentUser={user} />
             </AgentRoute>
           }
         />

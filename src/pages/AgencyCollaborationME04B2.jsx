@@ -1,4 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
+import {useAgencyFeed} from '../services/useAgencyFeedME06.js';
 import {Link,useSearchParams} from 'react-router-dom';
 import {AgencyShell,AgencySpace,AgencyScore,AgencyReasons,AgencyPager,agencyPage,agencyNumber} from './AgencyWorkspaceAG01.jsx';
 import {collaborationCandidates} from '../utils/agencyCollaborationME04B2.js';
@@ -18,8 +19,9 @@ async function api(path='', options={}) {
   return d;
 }
 const pairKey=(r,o)=>`${r}:${o}`;
-export default function AgencyCollaborationME04B2({parkings=[],currentUser}) {
+export default function AgencyCollaborationME04B2({currentUser}) {
   const actor=currentUser?.uid;
+  const {parkings, refresh:refreshFeed, failed, loading}=useAgencyFeed(actor);
   const [searchParams,setSearchParams]=useSearchParams();
   const spaceFilter=searchParams.get('spaceId')||'';
   const tabParam=searchParams.get('tab')||'';
@@ -59,10 +61,10 @@ export default function AgencyCollaborationME04B2({parkings=[],currentUser}) {
   const accepted=relevant.filter(p=>p.status==='accepted');
   useEffect(()=>{setAutoTab(true);setPage(1);setTab(tabs.some(([key])=>key===tabParam)?tabParam:'opportunities');},[spaceFilter,tabParam]);
   useEffect(()=>{
-    if(!loaded||!spaceFilter||tabParam||!autoTab)return;
+    if(loading||!loaded||!spaceFilter||tabParam||!autoTab)return;
     setTab(incoming.some(p=>p.status==='pending')?'incoming':outgoing.some(p=>p.status==='pending')?'outgoing':accepted.length?'accepted':opportunities.length?'opportunities':incoming.length?'incoming':outgoing.length?'outgoing':'opportunities');
     setAutoTab(false);
-  },[loaded,spaceFilter,tabParam,autoTab,incoming,outgoing,accepted,opportunities]);
+  },[loading,loaded,spaceFilter,tabParam,autoTab,incoming,outgoing,accepted,opportunities]);
   const lists={opportunities,incoming,outgoing,accepted};
   const visible=agencyPage(lists[tab],page);
   async function act(path,body,success) {
@@ -76,23 +78,24 @@ export default function AgencyCollaborationME04B2({parkings=[],currentUser}) {
       await refresh(generation);
     } catch(e) {
       if(generation===epoch.current){setProblem(e.message); await refresh(generation);if(generation===epoch.current)setProblem(e.message);}
-    } finally {if(generation===epoch.current){running.current=false;setBusy(false);}}
+    } finally {if(generation===epoch.current){running.current=false;setBusy(false);refreshFeed();}}
   }
   return <AgencyShell active="collaboration" title="همکاری با مشاوران" subtitle="فایل و متقاضی سازگار، همکاری با رضایت دوطرفه و بدون مصرف سهمیه" stats={[["فرصت همکاری",loaded?opportunities.length:0],["پیشنهاد در انتظار شما",incoming.filter(p=>p.status==='pending').length],["همکاری پذیرفته‌شده",accepted.length]]}>
     <section className="ag01-panel me04b2-collaboration">
-      <header className="ag01-section-head"><div><h2>همکاری حرفه‌ای دفاتر</h2><p>برای هر زوج فایل و متقاضی یک پیشنهاد؛ بعد از پذیرش همکار، گفتگو برقرار می‌شود.</p></div><button type="button" className="ag01-secondary" disabled={busy} onClick={()=>refresh()}>به‌روزرسانی</button></header>
+      <header className="ag01-section-head"><div><h2>همکاری حرفه‌ای دفاتر</h2><p>برای هر زوج فایل و متقاضی یک پیشنهاد؛ بعد از پذیرش همکار، گفتگو برقرار می‌شود.</p></div><button type="button" className="ag01-secondary" disabled={busy} onClick={()=>{refresh();refreshFeed();}}>به‌روزرسانی</button></header>
       <p className="ag01-note">فقط فایل‌های فعال دو مشاور تأییدشده که گزینه اجازه ارتباط مشاوران را فعال کرده‌اند، قابل پیشنهاد هستند. برای شروع همکاری سهمیه‌ای مصرف نمی‌شود. پیشنهاد بی‌پاسخ پس از ۱۴ روز منقضی می‌شود و برای همان زوج امکان ارسال مجدد وجود ندارد.</p>
       {spaceFilter&&<p className="ag01-note">فقط پیشنهادهای مرتبط با آگهی انتخابی نمایش داده می‌شوند. <button type="button" className="ag01-secondary" onClick={()=>setSearchParams({})}>نمایش همه همکاری‌ها</button></p>}
-      <nav className="me04b2-tabs" aria-label="بخش‌های همکاری">{tabs.map(([key,label])=><button type="button" key={key} aria-pressed={tab===key} onClick={()=>{setAutoTab(false);setTab(key);setPage(1);}}>{label} <b>{agencyNumber(loaded?lists[key].length:0)}</b></button>)}</nav>
+      <nav className="me04b2-tabs" aria-label="بخش‌های همکاری">{tabs.map(([key,label])=><button type="button" key={key} aria-pressed={tab===key} onClick={()=>{if(key==="opportunities")refreshFeed();setAutoTab(false);setTab(key);setPage(1);}}>{label} <b>{agencyNumber(loaded?lists[key].length:0)}</b></button>)}</nav>
       {problem&&<p className="ag01-error" role="alert">{problem}</p>}{message&&<p className="me04b2-success" role="status">{message}</p>}
-      {!loaded?<div className="ag01-empty"><p>{problem?'دریافت اطلاعات همکاری انجام نشد.':'در حال دریافت اطلاعات همکاری…'}</p></div>:!visible.items.length?<div className="ag01-empty"><h3>{tab==='opportunities'?'فعلاً فرصت همکاری سازگار ندارید.':'در این بخش پیشنهادی وجود ندارد.'}</h3><p>{tab==='opportunities'?'فایل‌ها و درخواست‌های فعال دفتر خود و اجازه ارتباط مشاوران را بررسی کنید.':'پیشنهادهای ثبت‌شده پس از به‌روزرسانی اینجا نمایش داده می‌شوند.'}</p>{tab==='opportunities'&&<Link to="/my-parkings">مدیریت فایل‌های من</Link>}</div>:<div className="ag01-list">
+      {tab==='opportunities' && failed ? <div className="ag01-error" role="alert">فرصت‌های همکاری تأیید نشدند. به‌روزرسانی را بزنید.</div> :
+       tab==='opportunities' && loading ? <p role="status">در حال بررسی فرصت‌های همکاری…</p> : !loaded?<div className="ag01-empty"><p>{problem?'دریافت اطلاعات همکاری انجام نشد.':'در حال دریافت اطلاعات همکاری…'}</p></div>:!visible.items.length?<div className="ag01-empty"><h3>{tab==='opportunities'?'فعلاً فرصت همکاری سازگار ندارید.':'در این بخش پیشنهادی وجود ندارد.'}</h3><p>{tab==='opportunities'?'فایل‌ها و درخواست‌های فعال دفتر خود و اجازه ارتباط مشاوران را بررسی کنید.':'پیشنهادهای ثبت‌شده پس از به‌روزرسانی اینجا نمایش داده می‌شوند.'}</p>{tab==='opportunities'&&<Link to="/my-parkings">مدیریت فایل‌های من</Link>}</div>:<div className="ag01-list">
       {tab==='opportunities'?visible.items.map(p=><article className="ag01-pair" key={pairKey(p.request.id,p.offer.id)}>
         <div className="ag01-pair-head"><span>{getCategoryLabel(p.request)} · {p.request.city}</span><AgencyScore score={p.rankIndex} status={p.status}/></div>
-        <div className="ag01-compare"><AgencySpace item={p.request} label={p.request.ownerId===actor?'متقاضی شما':'متقاضی همکار'} kind="wanted" canOpen/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={p.offer} label={p.offer.ownerId===actor?'فایل شما':'فایل همکار'} kind="offer" canOpen/></div>
+        <div className="ag01-compare"><AgencySpace item={p.request} label={p.request.ownerId===actor?'متقاضی شما':'متقاضی همکار'} kind="wanted" canOpen workContact={p.request.ownerId!==actor}/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={p.offer} label={p.offer.ownerId===actor?'فایل شما':'فایل همکار'} kind="offer" canOpen workContact={p.offer.ownerId!==actor}/></div>
         <div className="ag01-pair-foot"><AgencyReasons reasons={p.reasons}/><button type="button" className="ag01-primary" disabled={busy} onClick={()=>act('',{requestId:p.request.id,offerId:p.offer.id},'پیشنهاد همکاری ارسال شد.')}>ارسال پیشنهاد همکاری</button></div>
       </article>):visible.items.map(p=><article className="ag01-pair" key={p.id}>
         <div className="ag01-pair-head"><span>{p.city || ''}</span><span className="me04b2-status" data-state={p.status}>{labels[p.status]||p.status}</span></div>
-        <div className="ag01-compare"><AgencySpace item={{id:p.requestId,title:p.requestTitle,city:p.city}} label="متقاضی" kind="wanted" canOpen/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={{id:p.offerId,title:p.offerTitle,city:p.city}} label="فایل عرضه" kind="offer" canOpen/></div>
+        <div className="ag01-compare"><AgencySpace item={{id:p.requestId,title:p.requestTitle,city:p.city}} label="متقاضی" kind="wanted" canOpen workContact={!parkings.some(s=>s.id===p.requestId && s.ownerId===actor)}/><span className="ag01-connector" aria-hidden="true">↔</span><AgencySpace item={{id:p.offerId,title:p.offerTitle,city:p.city}} label="فایل عرضه" kind="offer" canOpen workContact={!parkings.some(s=>s.id===p.offerId && s.ownerId===actor)}/></div>
         <div className="me04b2-actions">{p.status==='pending'&&(p.incoming?<><button className="ag01-primary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'accept'},'همکاری پذیرفته شد. از بخش همکاری‌های پذیرفته‌شده گفتگو را باز کنید.')}>پذیرش همکاری</button><button className="ag01-secondary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'reject'},'پیشنهاد رد شد.')}>رد پیشنهاد</button></>:<button className="ag01-secondary" type="button" disabled={busy} onClick={()=>act(`/${p.id}/decision`,{action:'cancel'},'پیشنهاد لغو شد.')}>لغو پیشنهاد</button>)}{p.status==='accepted'&&p.chatId&&<Link className="ag01-primary" to={`/chat/${p.requestId}?conversationId=${p.chatId}&chatType=agency`}>ورود به گفتگوی کاری</Link>}</div>
       </article>)}
       </div>}

@@ -1,9 +1,9 @@
 import {scoreAgencyPair} from './agencyMatchME04.js';
-// Display candidates from the same public listing set as the existing dashboard.
+// Display candidates from the same authenticated listing set as the existing dashboard.
 // This is discovery only; every mutation re-reads both rows and evaluates the server engine.
 export function collaborationCandidates(listings, actorId) {
   if (!actorId) return [];
-  const active = [...new Map((listings || []).filter(s=>s?.id && s.ownerId && s.status==='active' && s.legalHold!==true && s.ownerIsApprovedAgent===true && s.agencyNetworkConsent===true && ['wanted','offer'].includes(s.listingType)).map(s=>[s.id,s])).values()];
+  const active = [...new Map((listings || []).filter(s=>s?.id && s.ownerId && s.status==='active' && s.legalHold!==true && s.legal_hold!==true && s.ownerActive!==false && s.owner_active!==false && s.ownerIsApprovedAgent===true && s.agencyNetworkConsent===true && ['wanted','offer'].includes(s.listingType)).map(s=>[s.id,s])).values()];
   const groups = new Map();
   for (const offer of active.filter(s=>s.listingType==='offer')) {
     if (!groups.has(offer.category)) groups.set(offer.category,{all:[],own:[]});

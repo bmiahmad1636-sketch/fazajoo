@@ -18,7 +18,7 @@ export function scoreAgencyOfficePair(request,offer,agentId){return adapt(evalua
 export function scoreAgencyNetworkPair(request,offer,agentId){return adapt(evaluateRankedNetworkPair(request,offer,{id:agentId,approved:true,active:true}));}
 const order={compatible:0,needs_review:1,incompatible:2};
 export const compareAgencyCandidates=(a,b)=>order[a.status]-order[b.status]||(b.rankIndex??-1)-(a.rankIndex??-1)||b.evidenceCoverage-a.evidenceCoverage||String(a.offer.id).localeCompare(String(b.offer.id),'en');
-const uniqueActive = listings => [...new Map(listings.filter(x=>x?.id&&x.ownerId&&x.status==='active'&&['offer','wanted'].includes(x.listingType)).map(x=>[x.id,x])).values()];
+const uniqueActive = listings => [...new Map(listings.filter(x=>x?.id&&x.ownerId&&x.status==='active'&&x.legalHold!==true&&x.legal_hold!==true&&x.ownerActive!==false&&x.owner_active!==false&&['offer','wanted'].includes(x.listingType)).map(x=>[x.id,x])).values()];
 // Category index avoids comparing unrelated categories; exact city is checked in the engine.
 function indexOffers(offers){const groups=new Map();for(const x of offers){const k=x.category; if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}return groups;}
 function rank(request,index,score){return (index.get(request.category)||[]).map(offer=>({offer,...score(request,offer)})).filter(x=>x.status!=='incompatible').sort(compareAgencyCandidates);}
@@ -26,7 +26,31 @@ function group(requests,offers,score,network=false){const index=indexOffers(offe
 export function buildAgencyDashboardME04({parkings=[],currentUser=null}={}){
  const id=currentUser?.uid;const active=uniqueActive(parkings);const offers=active.filter(x=>x.listingType==='offer'),requests=active.filter(x=>x.listingType==='wanted');
  const myOffers=id?offers.filter(x=>x.ownerId===id):[],myRequests=id?requests.filter(x=>x.ownerId===id):[];
- const publicOffers=id?offers.filter(x=>x.ownerId!==id):[],publicRequests=id?requests.filter(x=>x.ownerId!==id):[];
+ const external=x=>x.ownerId!==id && x.agencyNetworkConsent===true && typeof x.ownerIsApprovedAgent==='boolean';
+ const publicOffers=id?offers.filter(external):[],publicRequests=id?requests.filter(external):[];
+ // An ordinary party opts in on their own listing. A peer introduction requires both.
+ const direct=(request,offer)=>{
+   const [mine,other]=request.ownerId===id ? [request,offer] : [offer,request];
+   if (other.ownerIsApprovedAgent && mine.agencyNetworkConsent!==true) return {status:'incompatible'};
+   const result=scoreAgencyPair(request,offer);
+   return other.ownerIsApprovedAgent && !result.eligible ? {status:'incompatible'} : result;
+ };
  const network=x=>x.agencyNetworkConsent===true&&x.ownerIsApprovedAgent===false;
- return {offers,requests,myOffers,myRequests,myOfferOpportunities:group(publicRequests,myOffers,scoreAgencyPair),myRequestMatches:group(myRequests,publicOffers,scoreAgencyPair),officeMatches:group(myRequests,myOffers,(r,o)=>scoreAgencyOfficePair(r,o,id)),networkOpportunities:group(publicRequests.filter(network),publicOffers.filter(network),(r,o)=>scoreAgencyNetworkPair(r,o,id),true)};
+ return {offers,requests,myOffers,myRequests,myOfferOpportunities:group(publicRequests,myOffers,direct),myRequestMatches:group(myRequests,publicOffers,direct),officeMatches:group(myRequests,myOffers,(r,o)=>scoreAgencyOfficePair(r,o,id)),networkOpportunities:group(publicRequests.filter(network),publicOffers.filter(network),(r,o)=>scoreAgencyNetworkPair(r,o,id),true)};
+}
+
+// Capacity applies to one exact pair. It never removes the listing from other
+// opportunities, direct matches, or a previous recipient's valid work links.
+export function visibleNetworkME06(groups, feed) {
+ if (!feed || !Array.isArray(feed.full) || !Array.isArray(feed.allowedStarts) || !Array.isArray(feed.quota?.unlocked)) return [];
+ const full=new Set(feed.full);
+ const received=new Set(feed.quota.unlocked.map(u=>u.requestSpaceId+':'+u.offerSpaceId));
+ return groups.filter(({request,candidates})=>{
+   const offer=candidates[0].offer;
+   const key=request.id+':'+offer.id;
+   if (received.has(key)) return true;
+   if (full.has(key) || request.networkPending || offer.networkPending) return false;
+   const starts=Number(request.networkNeedsStart)+Number(offer.networkNeedsStart);
+   return feed.allowedStarts[starts]===true;
+ });
 }

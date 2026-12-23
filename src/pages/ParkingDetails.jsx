@@ -39,7 +39,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
-import { deleteSpace, getSpaceContact } from "../services/spaceService";
+import { deleteSpace, getSpace, getSpaceContact } from "../services/spaceService";
 import { getContactPreview } from "../services/chatService";
 import { requiresWorkPreview, compatibleSearchPath, collaborationContactAction } from "../utils/contactAdmissionME04B1C.js";
 import { addFavorite, getFavoriteStatus, removeFavorite } from "../services/favoriteService";
@@ -171,7 +171,7 @@ function ParkingDetails({
     return unsubscribe;
   }, []);
 
-  const parking = useMemo(() => {
+  const cachedParking = useMemo(() => {
     return parkings.find(
       (item) =>
         String(item.id) === String(id)
@@ -179,6 +179,18 @@ function ParkingDetails({
   }, [parkings, id]);
 
   const [contactParams] = useSearchParams();
+  const workEntry = contactParams.get("contact") === "agency";
+  const [detail, setDetail] = useState(null);
+  // A new agency result can postdate the public listing cache.
+  useEffect(() => {
+    if (!workEntry) { setDetail(null); return; }
+    let live = true;
+    getSpace(id, {cache:"no-store"}).then(item => {
+      if (live) setDetail({id, item: item?.id === id && item.status === "active" ? item : null});
+    }).catch(() => { if (live) setDetail({id, item:null}); });
+    return () => { live = false; };
+  }, [workEntry, id]);
+  const parking = workEntry ? (detail?.id === id ? detail.item : null) : cachedParking;
   const needsWorkPreview = requiresWorkPreview(user, parking, contactParams.get("contact"));
   const previewKey = needsWorkPreview ? JSON.stringify([parking.id,user.uid || user.id,user.agencyStatus,parking.agencyNetworkConsent,parking.status,parking.ownerIsApprovedAgent,parking.ownerId]) : "";
   const [workPreview, setWorkPreview] = useState(null);
@@ -193,7 +205,7 @@ function ParkingDetails({
       const signal = abort.signal;
       setWorkPreview(null);
       getContactPreview(id, signal).then(result => {
-        if (!signal.aborted) setWorkPreview({key:previewKey,allowed:result.allowed === true,existingChatId:result.existingChatId,chatType:result.chatType,canonicalSpaceId:result.canonicalSpaceId,collaboration:result.collaboration});
+        if (!signal.aborted) setWorkPreview({key:previewKey,allowed:result.allowed === true && result.chatType === "agency",existingChatId:result.existingChatId,chatType:result.chatType,canonicalSpaceId:result.canonicalSpaceId,collaboration:result.collaboration});
       }).catch(error => {
         if (!signal.aborted) setWorkPreview({key:previewKey,allowed:false,denied:error.status === 403, message:error.message});
       });
@@ -203,7 +215,7 @@ function ParkingDetails({
     return () => { abort?.abort(); window.removeEventListener("focus", refresh); };
   }, [id, previewKey]);
 
-  const phoneVisible = parking?.phoneVisible === true;
+  const phoneVisible = (!workEntry || parking?.ownerId === user?.uid) && parking?.phoneVisible === true;
   const contactUserId = user?.uid || user?.id || "";
   useEffect(() => {
     contactRequest.current++;
@@ -609,6 +621,7 @@ function ParkingDetails({
     }
   };
 
+  if (workEntry && detail?.id !== id) return <main role="status">در حال دریافت آگهی…</main>;
   if (!parking) {
     return (
       <main className="parking-details-not-found">
@@ -1652,7 +1665,9 @@ function ParkingDetails({
                   !isOwner &&
                   !isRented &&
                   !isInactive && (
-                    needsWorkPreview && collaborationAction ? (
+                    workEntry && !needsWorkPreview ? (
+                      <div className="parking-contact-card__unavailable" role="status">برای شروع گفتگوی کاری با حساب مشاور وارد شوید.</div>
+                    ) : needsWorkPreview && collaborationAction ? (
                       <Link className="parking-contact-card__phone-button parking-contact-card__action-primary" to={collaborationAction.href}>
                         <DetailSidebarIcon name={currentPreview.collaboration === "accepted" ? "message" : "link"} />{collaborationAction.label}
                       </Link>
@@ -1668,7 +1683,7 @@ function ParkingDetails({
                       className="parking-contact-card__phone-button parking-contact-card__action-primary"
                     >
                       <DetailSidebarIcon name="message" />
-                      {isWanted
+                      {needsWorkPreview ? "ورود به گفتگوی کاری" : isWanted
                         ? "ارسال پیام به متقاضی"
                         : "ارسال پیام به آگهی‌دهنده"}
                     </Link>

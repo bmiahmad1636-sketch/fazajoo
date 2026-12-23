@@ -73,7 +73,9 @@ function Chat({ parkings = [] }) {
           }
         }
         else {
-          if (!parking) throw new Error("آگهی پیدا نشد.");
+          // New work matches can arrive before App refreshes its public list.
+          // createOrGetChat re-checks status, owner and work admission server-side.
+          if (!parking && requestedChatType !== "agency") throw new Error("آگهی پیدا نشد.");
           if (isOwner) throw new Error("برای پاسخ به متقاضی، گفتگو را از بخش «گفتگوهای من» باز کنید.");
           nextChat = await createOrGetChat(parkingId, requestedChatType);
           if (!active) return;

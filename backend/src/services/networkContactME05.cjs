@@ -30,6 +30,11 @@ function workThread(rows, space) {
   return same.find(c => c.chat_type === 'personal' && c.has_messages) || agency;
 }
 
+function threadPermitted(thread, space) {
+  return !thread || (thread.owner_id === space.owner_id &&
+    thread.legal_mode === 'active' && thread.moderation_mode === 'active');
+}
+
 async function assertNetworkContact(client, locked, agent, request, offer) {
   const owners = [request.owner_id, offer.owner_id];
   if (locked.size !== 3 || !locked.has(agent) || owners.some(id => !locked.has(id))) throw unavailable();
@@ -60,10 +65,9 @@ async function assertNetworkContact(client, locked, agent, request, offer) {
   for (const space of [request, offer]) {
     const thread = workThread(rows, space);
     if (!thread?.has_messages) newStarts++;
-    if (thread && (thread.owner_id !== space.owner_id || thread.legal_mode !== 'active' ||
-        thread.moderation_mode !== 'active' || thread.intro_pending !== false)) throw unavailable();
+    if (!threadPermitted(thread, space) || (thread && thread.intro_pending !== false)) throw unavailable();
   }
   return newStarts;
 }
 
-module.exports = { lockParticipants, assertNetworkContact };
+module.exports = { workThread, threadPermitted, lockParticipants, assertNetworkContact };

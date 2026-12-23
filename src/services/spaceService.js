@@ -4,7 +4,7 @@ async function request(path, options={}) { const token=getAuthToken(); const res
 function changed(){ window.dispatchEvent(new Event("fazajoo:spaces-changed")); }
 export async function getSpaces(){ return (await request("/spaces")).spaces||[]; }
 export async function getMySpaces(){ return (await request("/spaces/mine")).spaces||[]; }
-export async function getSpace(id){ return (await request(`/spaces/${id}`)).space; }
+export async function getSpace(id, options={}){ return (await request(`/spaces/${encodeURIComponent(id)}`,{cache:options.cache})).space; }
 export async function getSpaceForEdit(id){ return (await request(`/spaces/${encodeURIComponent(id)}/edit`,{cache:"no-store"})).space; }
 export async function getSpaceContact(id){ return (await request(`/spaces/${id}/contact`,{cache:"no-store"})).phone||""; }
 export async function createSpace(payload){ const d=await request("/spaces",{method:"POST",body:JSON.stringify(payload)}); changed(); return d.space; }
