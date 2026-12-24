@@ -386,8 +386,8 @@ app.use(
   loginAccountRateLimiter
 );
 
-app.use(
-  "/api/auth/register",
+app.post(
+  "/api/auth/register/request",
   registerRateLimiter
 );
 

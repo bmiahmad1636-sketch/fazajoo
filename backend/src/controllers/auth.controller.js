@@ -1,8 +1,3 @@
-const crypto =
-  require(
-    "crypto"
-  );
-
 const bcrypt =
   require(
     "bcryptjs"
@@ -123,195 +118,38 @@ function safeUser(
 }
 
 
-async function register(
-  request,
-  response
-) {
-  try {
-    const {
-      phone,
-      password,
-      fullName,
-    } =
-      request.body || {};
+const signup = require("../services/registrationSms.cjs");
 
-    const normalizedPhone =
-      normalizePhone(
-        phone
-      );
-
-    if (
-      !normalizedPhone
-    ) {
-      return response
-        .status(400)
-        .json({
-          ok: false,
-
-          message:
-            "شماره موبایل معتبر نیست.",
-        });
+function signupHandler(confirm) {
+  return async function registration(request, response) {
+    response.set("Cache-Control", "no-store");
+    const { phone: input, password, fullName, code, challengeId, acceptedRules } = request.body || {};
+    const phone = signup.registrationPhone(input);
+    if (!phone || acceptedRules !== true) {
+      return response.status(400).json({ ok:false, message:"شماره موبایل و پذیرش قوانین را بررسی کنید." });
     }
-
-    if (
-      !validatePassword(
-        password
-      )
-    ) {
-      return response
-        .status(400)
-        .json({
-          ok: false,
-
-          message:
-            "رمز عبور باید حداقل 8 کاراکتر و حداکثر 72 بایت باشد.",
-        });
+    const name = typeof fullName === "string" ? fullName.trim() : "";
+    if (confirm && (name.length < 2 || name.length > 60 || name.includes("\0") ||
+        !validatePassword(password) || password.length < 8)) {
+      return response.status(400).json({ ok:false, message:"نام، نام خانوادگی و رمز عبور را بررسی کنید." });
     }
-
-    const cleanName =
-      String(
-        fullName ||
-        ""
-      )
-        .trim()
-        .slice(
-          0,
-          120
-        );
-
-    const existing =
-      await query(
-        `
-          SELECT id
-          FROM users
-          WHERE phone = $1
-          LIMIT 1
-        `,
-        [
-          normalizedPhone,
-        ]
-      );
-
-    if (
-      existing.rowCount > 0
-    ) {
-      return response
-        .status(409)
-        .json({
-          ok: false,
-
-          message:
-            "این شماره موبایل قبلاً ثبت شده است.",
-        });
+    try {
+      const result = confirm
+        ? await signup.confirmRegistration({phone, fullName:name, password, code, challengeId})
+        : await signup.requestCode(phone);
+      if (result.status === 201) result.body.user = safeUser(result.body.user);
+      if (result.status === 429) response.set("Retry-After", String(result.body.retryAfter));
+      return response.status(result.status).json(result.body);
+    } catch {
+      console.error("Registration transaction unavailable");
+      const failure = signup.unavailable();
+      return response.status(failure.status).json(failure.body);
     }
-
-    const passwordHash =
-      await bcrypt.hash(
-        password,
-        12
-      );
-
-    const userId =
-      crypto.randomUUID();
-
-    const result =
-      await query(
-        `
-          INSERT INTO users (
-            id,
-            phone,
-            password_hash,
-            full_name,
-            account_type,
-            system_role,
-            agency_status,
-            is_active,
-            auth_version
-          )
-          VALUES (
-            $1,
-            $2,
-            $3,
-            $4,
-            'user',
-            'user',
-            'none',
-            TRUE,
-            1
-          )
-          RETURNING
-            id,
-            phone,
-            full_name,
-            account_type,
-            system_role,
-            agency_status,
-            is_active,
-            auth_version,
-            created_at
-        `,
-        [
-          userId,
-          normalizedPhone,
-          passwordHash,
-          cleanName ||
-            null,
-        ]
-      );
-
-    const user =
-      result.rows[0];
-
-    const token =
-      await issueSessionToken(user);
-
-    return response
-      .status(201)
-      .json({
-        ok: true,
-
-        message:
-          "حساب کاربری فضاجو ساخته شد.",
-
-        token,
-
-        user:
-          safeUser(
-            user
-          ),
-      });
-
-  } catch (error) {
-    console.error(
-      "Register error:",
-      error
-    );
-
-    if (
-      error.code ===
-      "23505"
-    ) {
-      return response
-        .status(409)
-        .json({
-          ok: false,
-
-          message:
-            "این شماره موبایل قبلاً ثبت شده است.",
-        });
-    }
-
-    return response
-      .status(500)
-      .json({
-        ok: false,
-
-        message:
-          "ساخت حساب انجام نشد.",
-      });
-  }
+  };
 }
 
+const requestRegistration = signupHandler(false);
+const confirmRegistration = signupHandler(true);
 
 async function login(
   request,
@@ -753,7 +591,8 @@ async function changePassword(
 
 
 module.exports = {
-  register,
+  requestRegistration,
+  confirmRegistration,
   login,
   me,
   logout,

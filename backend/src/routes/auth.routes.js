@@ -4,7 +4,8 @@ const express =
   );
 
 const {
-  register,
+  requestRegistration,
+  confirmRegistration,
   login,
   me,
   logout,
@@ -55,11 +56,19 @@ const router =
   express.Router();
 
 
-router.post(
-  "/register",
-  register
-);
+const rateLimit = require("express-rate-limit");
+const signupVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 50, standardHeaders: "draft-7", legacyHeaders: false,
+  message: {ok:false, message:"تعداد تلاش‌های تأیید زیاد است. کمی بعد دوباره تلاش کنید."},
+});
 
+// Cached clients cannot create a session by submitting credentials alone.
+router.post("/register", (_req, res) => res.status(400).json({
+  ok:false, code:"SIGNUP_VERIFICATION_REQUIRED",
+  message:"برای تأیید شماره موبایل، صفحه را تازه کنید و دوباره ثبت‌نام کنید.",
+}));
+router.post("/register/request", requestRegistration);
+router.post("/register/confirm", signupVerifyLimiter, confirmRegistration);
 
 router.post(
   "/login",

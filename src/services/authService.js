@@ -321,7 +321,8 @@ class ApiError extends Error {
 
 async function apiRequest(
   path,
-  options = {}
+  options = {},
+  maxAttempts = 2
 ) {
   let response;
   let lastNetworkError = null;
@@ -329,7 +330,7 @@ async function apiRequest(
   // A freshly-started local backend/browser connection can occasionally
   // fail on the first TCP request even though the API is already listening.
   // Retry only genuine network failures; HTTP errors are never retried.
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       response = await fetch(
         `${API_BASE_URL}${path}`,
@@ -348,7 +349,7 @@ async function apiRequest(
     } catch (error) {
       lastNetworkError = error;
 
-      if (attempt === 0) {
+      if (attempt + 1 < maxAttempts) {
         await new Promise((resolve) =>
           setTimeout(resolve, 450)
         );
@@ -432,28 +433,17 @@ async function backendLogin(
 // Backend registration
 // ======================================================
 
-async function backendRegister({
-  phone,
-  password,
-  displayName = "",
-}) {
-  return apiRequest(
-    "/auth/register",
-    {
-      method: "POST",
-
-      body:
-        JSON.stringify({
-          phone,
-          password,
-
-          fullName:
-            displayName.trim(),
-        }),
-    }
-  );
+// Do not retry a non-idempotent signup request after an ambiguous network error.
+export async function requestRegistrationCode({phone, acceptedRules}) {
+  const data = await apiRequest("/auth/register/request", {
+    method: "POST",
+    body: JSON.stringify({phone:normalizePhoneNumber(phone), acceptedRules}),
+  }, 1);
+  if (!data?.challengeId || !Number.isInteger(data.expiresIn) || !Number.isInteger(data.retryAfter)) {
+    throw new Error("درخواست کد ثبت‌نام انجام نشد.");
+  }
+  return data;
 }
-
 
 // ======================================================
 // Restore stored session
@@ -518,66 +508,24 @@ export async function initializeAuthSession() {
 // Register with phone + password
 // ======================================================
 
-export const registerWithPhoneAndPassword =
-  async ({
-    phone,
-    password,
-    displayName = "",
-  }) => {
-    const normalizedPhone =
-      normalizePhoneNumber(
-        phone
-      );
-
-    if (
-      !isValidIranianPhoneNumber(
-        normalizedPhone
-      )
-    ) {
-      throw new Error(
-        "شماره موبایل را به شکل 09123456789 وارد کنید."
-      );
-    }
-
-    if (
-      new TextEncoder()
-        .encode(
-          password
-        )
-        .length < 8
-    ) {
-      throw new Error(
-        "رمز عبور باید حداقل ۸ کاراکتر باشد."
-      );
-    }
-
-    const data =
-      await backendRegister({
-        phone:
-          normalizedPhone,
-
-        password,
-
-        displayName,
-      });
-
-    const sessionUser =
-      makeSessionUser(
-        data.user
-      );
-
-    saveSession(
-      data.token,
-      sessionUser
-    );
-
-    notifyAuthListeners(
-      sessionUser
-    );
-
-    return sessionUser;
-  };
-
+export async function registerWithPhoneAndPassword({
+  phone, password, displayName, challengeId, code, acceptedRules,
+}) {
+  const data = await apiRequest("/auth/register/confirm", {
+    method: "POST",
+    body: JSON.stringify({
+      phone:normalizePhoneNumber(phone), password, fullName:displayName.trim(),
+      challengeId, code:convertDigitsToEnglish(code), acceptedRules,
+    }),
+  }, 1);
+  if (!data?.ok || !data.token || !data.user?.id || data.user.phone !== normalizePhoneNumber(phone)) {
+    throw new Error("تأیید ثبت‌نام کامل نشد. در صورت ساخت حساب، با رمز عبور وارد شوید.");
+  }
+  const sessionUser = makeSessionUser(data.user);
+  saveSession(data.token, sessionUser);
+  notifyAuthListeners(sessionUser);
+  return sessionUser;
+}
 
 // ======================================================
 // Login with phone + password

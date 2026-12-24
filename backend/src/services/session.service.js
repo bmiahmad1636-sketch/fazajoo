@@ -1,10 +1,10 @@
 const crypto = require("crypto");
 const { query } = require("../db/pool");
 
-async function issueSessionToken(user) {
+async function issueSessionToken(user, db = { query }) {
   const { createToken } = require("../utils/token");
   const sid = crypto.randomUUID();
-  await query(`INSERT INTO auth_sessions (id, user_id, auth_version)
+  await db.query(`INSERT INTO auth_sessions (id, user_id, auth_version)
                VALUES ($1,$2,$3)`, [sid, user.id, user.auth_version]);
   return createToken(user, sid);
 }
