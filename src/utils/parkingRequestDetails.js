@@ -29,3 +29,22 @@ export function parkingRequestDetailsValidation(data = {}) {
  if (min !== null && max !== null && min > max) return "حداقل متراژ نمی‌تواند از حداکثر بیشتر باشد.";
  return "";
 }
+
+// A saved request's scalar area can represent just one end of the range.
+// Only callers reading older records without range metadata supply legacyArea.
+export function parkingRequestAreaText(fields, legacyArea) {
+  const format = (raw) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return "";
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value.toLocaleString("fa-IR") : "";
+  };
+  const lower = format(fields?.minArea);
+  const upper = format(fields?.maxArea);
+  if (lower && upper) return lower === upper
+    ? `${lower} مترمربع`
+    : `از ${lower} تا ${upper} مترمربع`;
+  if (lower) return `از ${lower} مترمربع`;
+  if (upper) return `تا ${upper} مترمربع`;
+  const legacy = format(legacyArea);
+  return legacy ? `${legacy} مترمربع` : "متراژ مشخص نشده";
+}

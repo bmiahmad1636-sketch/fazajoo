@@ -1,3 +1,4 @@
+import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import ListingContactPrivacy from "../components/ListingContactPrivacy";
 import { showInSiteAlert } from "../utils/inSiteDialog";
@@ -23,7 +24,7 @@ import { INDUSTRIAL_OFFER_DEFAULT, validateIndustrialOffer, makeIndustrialAttrib
 import { STORAGE_OFFER_DEFAULT, validateStorageOffer, makeStorageAttributes, storageOfferLabel, STORAGE_TYPES, STORAGE_ACCESS } from "../utils/storageOffer";
 import { PARKING_OFFER_DEFAULT, validateParkingOffer, makeParkingAttributes, parkingOfferLabel, PARKING_OFFER_USAGE, PARKING_OFFER_COVER, PARKING_OFFER_ACCESS } from "../utils/parkingOffer";
 import ParkingRequestDetailsFields from "../components/ParkingRequestDetailsFields";
-import { EMPTY_PARKING_REQUEST, parkingRequestDetailsValidation, writeParkingRequestDetails } from "../utils/parkingRequestDetails";
+import { EMPTY_PARKING_REQUEST, parkingRequestDetailsValidation, writeParkingRequestDetails, parkingRequestAreaText } from "../utils/parkingRequestDetails";
 import WarehouseRequestFields from "../components/WarehouseRequestFields";
 import ShedRequestFields from "../components/ShedRequestFields";
 import { EMPTY_SHED_REQUEST, shedRequestValidation, writeShedRequest, shedRequestAreaText } from "../utils/shedRequest";
@@ -48,7 +49,7 @@ import GardenRequestFields from "../components/GardenRequestFields";
 import OtherRequestFields from "../components/OtherRequestFields";
 import OtherOfferFields from "../components/OtherOfferFields";
 import {OTHER_OFFER_DEFAULT,validateOtherOffer,makeOtherAttributes,otherListingPrice,otherFinancialHeadline} from "../utils/otherOffer";
-import { EMPTY_OTHER_REQUEST, validateOtherRequest, writeOtherRequest, otherWantedListingPrice, otherRequestBudgetText } from "../utils/otherRequest";
+import { EMPTY_OTHER_REQUEST, validateOtherRequest, writeOtherRequest, otherWantedListingPrice, otherRequestBudgetText, otherRequestAreaText } from "../utils/otherRequest";
 import { EMPTY_GARDEN_REQUEST, validateGardenRequest, writeGardenRequest, gardenRequestBudgetText, gardenRequestAreaText, gardenWantedListingPrice } from "../utils/gardenRequest";
 import ShopOfferFields from "../components/ShopOfferFields";
 import {validateShopRental,shopRentalListingPrice} from "../utils/shopRental.js";
@@ -1647,7 +1648,13 @@ function AddParking() {
                             </strong>
 
                             <small>
-                              {isWantedAd && form.category === "garden"
+                              {isWantedAd && form.category === "parking"
+                                ? parkingRequestAreaText(form.parkingRequestDetails)
+                                : isWantedAd && form.category === "land"
+                                ? (landRequestAreaText(form.landRental) || "متراژ مشخص نشده")
+                                : isWantedAd && form.category === "other"
+                                ? (otherRequestAreaText(form.otherRequest) || "متراژ توافقی")
+                                : isWantedAd && form.category === "garden"
                                 ? (gardenRequestAreaText(form.gardenRequest) || "متراژ ثبت نشده")
                                 : isWantedAd && form.category === "villa"
                                 ? (villaRequestAreaText(form.villaRequest) || "متراژ مشخص نشده")

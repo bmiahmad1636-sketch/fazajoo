@@ -1,3 +1,4 @@
+import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { showInSiteAlert } from "../utils/inSiteDialog";
 import {
   useEffect,
@@ -27,7 +28,7 @@ import LandRentalBadges from "./LandRentalBadges";
 import { readResidentialRequest, residentialRequestAreaText, residentialRequestBudgetText } from "../utils/residentialRequest";
 import { residentialFinancialHeadline, residentialFinancialRows } from "../utils/residentialOffer";
 import { readVillaRequest, villaRequestAreaText, villaRequestBudgetText, villaRequestBudgetRows } from "../utils/villaRequest";
-import {readParkingRequestDetails} from "../utils/parkingRequestDetails";
+import { readParkingRequestDetails, parkingRequestAreaText } from "../utils/parkingRequestDetails";
 import {parkingMoneyRows} from "../utils/parkingRental.js";
 import {storageMoneyRows} from "../utils/storageRental.js";
 import {industrialMoneyRows} from "../utils/industrialRental.js";
@@ -141,9 +142,9 @@ function ParkingCard({ parking }) {
   const industrialFinancial = category==="warehouse" ? industrialMoneyRows(isWanted?industrialData:parking?.spaceAttributes?.values,isWanted) : [];
   const industrialAreaText = industrialData ? (shedRequestAreaText(industrialData)||"متراژ مشخص نشده") : "";
   const storageAreaText = storageWantedData ? (storageRequestAreaText(storageWantedData) || "متراژ مشخص نشده") : "";
-  const parkingAreaText = parkingWantedFields ? ((parkingWantedFields.minArea || parkingWantedFields.maxArea)
-    ? `${parkingWantedFields.minArea ? `از ${Number(parkingWantedFields.minArea).toLocaleString("fa-IR")}` : ""}${parkingWantedFields.minArea && parkingWantedFields.maxArea ? " تا " : ""}${parkingWantedFields.maxArea ? `${parkingWantedFields.minArea ? "" : "تا "}${Number(parkingWantedFields.maxArea).toLocaleString("fa-IR")}` : ""} مترمربع`
-    : "متراژ مشخص نشده") : "";
+  const parkingAreaText = parkingWanted
+    ? parkingRequestAreaText(parkingWantedFields, parkingWanted.hasMetadata ? undefined : area)
+    : "";
   const gardenPriceRows = gardenPriceText ? gardenFinancialRows(parking?.spaceAttributes,price,priceType) : [];
   const villaPriceRows = !isWanted && category === "villa" ? villaFinancialRows(parking?.spaceAttributes,price,priceType) : [];
   const residentialPriceRows = !isWanted && category === "residential" ? residentialFinancialRows(residentialDetails,parking?.spaceAttributes) : [];
@@ -174,18 +175,11 @@ function ParkingCard({ parking }) {
     : null;
   const landData = landRequest?.hasMetadata ? landRequest.data : null;
   const landMoneyRows=category==="land"?landContractMoneyRows(isWanted?landData:parking?.spaceAttributes?.values,isWanted):[];
-  const landAreaUnit = landData?.areaUnit === "hectare" ? "هکتار" : "مترمربع";
-  const landMinArea = normalizePriceNumber(landData?.minArea ?? parking.landRental?.minArea ?? parking.landRequest?.minArea);
-  const landMaxArea = normalizePriceNumber(landData?.maxArea ?? parking.landRental?.maxArea ?? parking.landRequest?.maxArea);
-  const landAreaText = landData && (landMinArea || landMaxArea)
-    ? landMinArea && landMaxArea
-      ? landMinArea === landMaxArea
-        ? `${landMinArea.toLocaleString("fa-IR")} ${landAreaUnit}`
-        : `${landMinArea.toLocaleString("fa-IR")} تا ${landMaxArea.toLocaleString("fa-IR")} ${landAreaUnit}`
-      : landMinArea
-        ? `از ${landMinArea.toLocaleString("fa-IR")} ${landAreaUnit}`
-        : `تا ${landMaxArea.toLocaleString("fa-IR")} ${landAreaUnit}`
-    : "";
+  const landAreaText = landData ? landRequestAreaText({
+    areaUnit: landData.areaUnit,
+    minArea: landData.minArea ?? parking.landRental?.minArea ?? parking.landRequest?.minArea,
+    maxArea: landData.maxArea ?? parking.landRental?.maxArea ?? parking.landRequest?.maxArea,
+  }) : "";
 
   const landRentPeriods = {
     daily: "روزانه", monthly: "ماهانه", seasonal: "فصلی", yearly: "سالانه",

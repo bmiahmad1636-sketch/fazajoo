@@ -1,3 +1,4 @@
+import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
 import {
@@ -32,7 +33,7 @@ import { INDUSTRIAL_OFFER_DEFAULT, industrialOfferFromAttributes, validateIndust
 import { STORAGE_OFFER_DEFAULT, storageOfferFromAttributes, validateStorageOffer, makeStorageAttributes, storageOfferLabel, STORAGE_TYPES, STORAGE_ACCESS } from "../utils/storageOffer";
 import { PARKING_OFFER_DEFAULT, parkingOfferFormFromAttributes, validateParkingOffer, makeParkingAttributes } from "../utils/parkingOffer";
 import ParkingRequestDetailsFields from "../components/ParkingRequestDetailsFields";
-import { EMPTY_PARKING_REQUEST, readParkingRequestDetails, writeParkingRequestDetails, parkingRequestDetailsValidation } from "../utils/parkingRequestDetails";
+import { EMPTY_PARKING_REQUEST, readParkingRequestDetails, writeParkingRequestDetails, parkingRequestDetailsValidation, parkingRequestAreaText } from "../utils/parkingRequestDetails";
 import { readParkingRequestUsage, writeParkingRequestUsage, parkingUsageLabel } from "../utils/parkingRequestUsage";
 import WarehouseRequestFields from "../components/WarehouseRequestFields";
 import { readWarehouseRequest, writeWarehouseRequest, warehouseRequestValidation, storageRequestAreaText } from "../utils/warehouseRequest";
@@ -160,6 +161,7 @@ function getPriceTypeLabel(value) {
 }
 
 function createFormFromParking(parking) {
+  const parkingRequest = readParkingRequestDetails(parking?.description);
   return {
     title: parking?.title || "",
     customCategory: parking?.customCategory || "",
@@ -215,7 +217,8 @@ function createFormFromParking(parking) {
     landOffer: landOfferFromAttributes(parking?.spaceAttributes),
     parkingRequestUsage: readParkingRequestUsage(parking?.description).usage,
     parkingOtherUsage: readParkingRequestUsage(parking?.description).otherUsage,
-    parkingRequestDetails: readParkingRequestDetails(parking?.description).data,
+    parkingRequestDetails: parkingRequest.data,
+    legacyParkingArea: parkingRequest.hasMetadata ? undefined : parking?.area,
     warehouseRequest: readWarehouseRequest(parking?.description).data,
     shedRequest: readShedRequest(parking?.description).data,
     agencyNetworkConsent: Boolean(parking?.agencyNetworkConsent),
@@ -1490,8 +1493,14 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
                     <span>
                       <i>↔</i>
 
-                      {parking?.category === "land"
-                        ? (landContractHeadline(isWanted?form.landRental:form.landOffer,isWanted)||"شرایط مالی مشخص نشده")
+                      {isWanted && parking?.category === "land"
+                        ? (landRequestAreaText(form.landRental) || "متراژ مشخص نشده")
+                        : !isWanted && parking?.category === "land"
+                        ? (landContractHeadline(form.landOffer,false)||"شرایط مالی مشخص نشده")
+                        : isWanted && parking?.category === "shop"
+                        ? (shopRequestAreaText(form.shopRequest) || "متراژ مشخص نشده")
+                        : isWanted && parking?.category === "parking"
+                        ? parkingRequestAreaText(form.parkingRequestDetails, form.legacyParkingArea)
                         : isWanted && parking?.category === "other"
                         ? (otherRequestAreaText(form.otherRequest) || "متراژ توافقی")
                         : isWanted && parking?.category === "garden"

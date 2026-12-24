@@ -1,3 +1,4 @@
+import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { readResidentialRequest, residentialRequestAreaText, residentialRequestBudgetText, residentialRequestLabel, RESIDENTIAL_REQUEST_TYPES, RESIDENTIAL_REQUEST_FEATURES, RESIDENTIAL_FLOOR_PREFERENCES } from "../utils/residentialRequest";
 import { residentialFinancialRows } from "../utils/residentialOffer";
 import { residentialDemandCardRows } from "../utils/unifiedCardModel.js";
@@ -12,7 +13,7 @@ import {shopRightDealLabel} from "../utils/shopRights.js";
 import {SHOP_OFFER_TYPES,SHOP_OFFER_ACTIVITIES,SHOP_OFFER_TRANSFERS,SHOP_OFFER_FLOORS,SHOP_OFFER_LOCATIONS,SHOP_OFFER_FEATURES,SHOP_RIGHTS,shopOfferLabel,shopFinancialHeadline,shopFinancialRows} from "../utils/shopOffer";
 import { readShedRequest, shedRequestAreaText, shedOptionLabel, SHED_TYPES, SHED_ACTIVITIES, shedActivitiesFor, SHED_ALL_FEATURES, SHED_POWER, SHED_ACCESS, SHED_DURATIONS } from "../utils/shedRequest";
 import { readParkingRequestUsage, parkingUsageLabel } from "../utils/parkingRequestUsage";
-import { readParkingRequestDetails, PARKING_COVERS, PARKING_ACCESS } from "../utils/parkingRequestDetails";
+import { readParkingRequestDetails, PARKING_COVERS, PARKING_ACCESS, parkingRequestAreaText } from "../utils/parkingRequestDetails";
 import {parkingMoneyRows,PARKING_MODES} from "../utils/parkingRental.js";
 import {storageMoneyRows} from "../utils/storageRental.js";
 import {industrialMoneyRows} from "../utils/industrialRental.js";
@@ -359,6 +360,9 @@ function ParkingDetails({
 
   const parkingWanted = isWanted && category === "parking" ? readParkingRequestDetails(parking?.description || "") : null;
   const parkingWantedData = parkingWanted?.hasMetadata ? parkingWanted.data : null;
+  const parkingAreaText = parkingWanted
+    ? parkingRequestAreaText(parkingWantedData, parkingWanted.hasMetadata ? undefined : parking?.area)
+    : "";
   const parkingPriceItems = category === "parking" ? parkingMoneyRows(isWanted ? parkingWantedData : parking?.spaceAttributes?.values,isWanted) : [];
   const storageWanted = isWanted && category === "storage" ? readWarehouseRequest(parking?.description || "") : null;
   const storageWantedData = storageWanted?.hasMetadata ? storageWanted.data : null;
@@ -405,13 +409,7 @@ function ParkingDetails({
     : null;
   const landFields = wantedLand?.hasMetadata ? wantedLand.data : null;
   const landPriceItems=category==="land"?landContractMoneyRows(isWanted?landFields:parking?.spaceAttributes?.values,isWanted):[];
-  const landUnit = landFields?.areaUnit === "hectare" ? "هکتار" : "مترمربع";
-  const landMin = Number(String(landFields?.minArea || "").replace(/[,٬\s]/g, "")) || 0;
-  const landMax = Number(String(landFields?.maxArea || "").replace(/[,٬\s]/g, "")) || 0;
-  const landAreaText = landMin && landMax
-    ? `${landMin.toLocaleString("fa-IR")} تا ${landMax.toLocaleString("fa-IR")} ${landUnit}`
-    : landMin ? `از ${landMin.toLocaleString("fa-IR")} ${landUnit}`
-    : landMax ? `تا ${landMax.toLocaleString("fa-IR")} ${landUnit}` : "";
+  const landAreaText = landFields ? landRequestAreaText(landFields) : "";
   const landPeriodLabels = { daily: "روزانه", monthly: "ماهانه", seasonal: "فصلی", yearly: "سالانه" };
   const landBudget = landFields ? [
     ...(["deposit", "both"].includes(landFields.paymentType) && Number(landFields.deposit) > 0
@@ -986,7 +984,7 @@ function ParkingDetails({
                       </span>
 
                       <strong>
-                        {isWanted && category === "villa" && villaWantedData ? (villaAreaText || "متراژ مشخص نشده") : shopAreaText || storageAreaText || industrialAreaText || otherAreaText || gardenAreaText || residentialAreaText || landAreaText || (parking.area
+                        {isWanted && category === "villa" && villaWantedData ? (villaAreaText || "متراژ مشخص نشده") : parkingAreaText || shopAreaText || storageAreaText || industrialAreaText || otherAreaText || gardenAreaText || residentialAreaText || landAreaText || (parking.area
                           ? `${parking.area} متر`
                           : "ثبت نشده")}
                       </strong>
@@ -1058,7 +1056,7 @@ function ParkingDetails({
                 const data = parkingWantedData || readParkingRequestDetails(parking.description).data;
                 const label = (options, id) => options.find(([key]) => key === id)?.[1] || "فرقی ندارد";
                 const rows = [
-                  ["متراژ موردنیاز", [data.minArea && `از ${data.minArea}`, data.maxArea && `تا ${data.maxArea}`].filter(Boolean).join(" ") ? `${[data.minArea && `از ${data.minArea}`, data.maxArea && `تا ${data.maxArea}`].filter(Boolean).join(" ")} مترمربع` : parking.area ? `${parking.area} مترمربع` : "تعیین نشده"],
+                  ["متراژ موردنیاز", parkingAreaText],
                   ["نوع پارکینگ", label(PARKING_COVERS, data.cover)],
                   ["زمان دسترسی", label(PARKING_ACCESS, data.access)],
                   ...(data.rentalTerm === "long" ? [["نوع قرارداد بلندمدت", PARKING_MODES.find(([id]) => id === data.financialMode)?.[1] || "مشخص نشده"]] : []),
@@ -1309,7 +1307,7 @@ function ParkingDetails({
                   </div>
                 </article>;
               })()}
-              {isWanted && category === "land" && readLandRental(parking.description).hasMetadata && (()=>{const d=readLandRental(parking.description).data;const rows=[["هدف اصلی",landLabel(LAND_PURPOSES,d.primaryPurpose)],["توضیح سایر موارد",d.primaryPurpose==="other"?d.otherPurpose:""],["سایر کاربردهای ثبت‌شده قبلی",(d.purposes||[]).filter(x=>x!==d.primaryPurpose).map(x=>landLabel(LAND_PURPOSES,x)).join("، ")],["کاربری قانونی",landLabel(LAND_LEGAL,d.legalUse)],["موقعیت",landLabel(LAND_LOCATION,d.locationType)],["مساحت",`${d.minArea||"؟"} تا ${d.maxArea||"؟"} ${d.areaUnit==="hectare"?"هکتار":"مترمربع"}`],["مدت",d.rentalTerm?(landContractRows(d,true).find(r=>r.label==="مدت اصلی")?.amount||""):landLabel(LAND_DURATION,d.duration)],["قرارداد",d.rentalTerm?(landContractRows(d,true).find(r=>r.label==="نوع قرارداد")?.amount||""):landLabel(LAND_PAYMENT,d.paymentType)],["پول پیش",d.rentalTerm?"":d.deposit?`${Number(d.deposit).toLocaleString("fa-IR")} ریال`:"تعیین نشده"],["اجاره",d.rentalTerm?"":d.rent?`${Number(d.rent).toLocaleString("fa-IR")} ریال`:"تعیین نشده"],...landContractMoneyRows(d,true).map(({label,amount})=>[label,amount]),["ویژگی‌ها",(d.features||[]).map(x=>landLabel(LAND_FEATURES,x)).join("، ")],["نوع کشت",(d.crops||[]).map(x=>landLabel(LAND_CROPS,x)).join("، ")],["منابع آب",(d.waterSources||[]).map(x=>landLabel(LAND_WATER,x)).join("، ")],["روش آبیاری",landLabel(LAND_IRRIGATION,d.irrigation)],["حقابه و نوبت آب",d.waterRight],["فصل کشت",d.season],["مشارکت در محصول",d.cropShareNotes],["جزئیات کاربرد",Object.entries(d.purposeDetails?.[d.primaryPurpose]||{}).map(([k,v])=>Array.isArray(v)?v.join("، "):v).filter(Boolean).join("، ")],["شرایط خاص",d.requirements]];return <article className="parking-details-section"><div className="parking-details-section__heading"><div className="parking-details-section__icon">🌱</div><div><span>{isWanted?"درخواست زمین":"عرضه زمین"}</span><h2>مشخصات تخصصی اجاره زمین</h2></div></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,padding:"12px 0"}}>{rows.filter(([,v])=>v&&v!=="تعیین نشده").map(([name,v])=><div key={name} style={{padding:12,border:"1px solid #eee1d6",borderRadius:12}}><small style={{display:"block",color:"#786b60"}}>{name}</small><strong style={{whiteSpace:"pre-wrap"}}>{v}</strong></div>)}</div><p style={{fontSize:13}}>کاربرد پیشنهادی به معنی تأیید مجوز قانونی نیست.</p></article>})()}
+              {isWanted && category === "land" && readLandRental(parking.description).hasMetadata && (()=>{const d=readLandRental(parking.description).data;const rows=[["هدف اصلی",landLabel(LAND_PURPOSES,d.primaryPurpose)],["توضیح سایر موارد",d.primaryPurpose==="other"?d.otherPurpose:""],["سایر کاربردهای ثبت‌شده قبلی",(d.purposes||[]).filter(x=>x!==d.primaryPurpose).map(x=>landLabel(LAND_PURPOSES,x)).join("، ")],["کاربری قانونی",landLabel(LAND_LEGAL,d.legalUse)],["موقعیت",landLabel(LAND_LOCATION,d.locationType)],["مساحت",landAreaText || "متراژ مشخص نشده"],["مدت",d.rentalTerm?(landContractRows(d,true).find(r=>r.label==="مدت اصلی")?.amount||""):landLabel(LAND_DURATION,d.duration)],["قرارداد",d.rentalTerm?(landContractRows(d,true).find(r=>r.label==="نوع قرارداد")?.amount||""):landLabel(LAND_PAYMENT,d.paymentType)],["پول پیش",d.rentalTerm?"":d.deposit?`${Number(d.deposit).toLocaleString("fa-IR")} ریال`:"تعیین نشده"],["اجاره",d.rentalTerm?"":d.rent?`${Number(d.rent).toLocaleString("fa-IR")} ریال`:"تعیین نشده"],...landContractMoneyRows(d,true).map(({label,amount})=>[label,amount]),["ویژگی‌ها",(d.features||[]).map(x=>landLabel(LAND_FEATURES,x)).join("، ")],["نوع کشت",(d.crops||[]).map(x=>landLabel(LAND_CROPS,x)).join("، ")],["منابع آب",(d.waterSources||[]).map(x=>landLabel(LAND_WATER,x)).join("، ")],["روش آبیاری",landLabel(LAND_IRRIGATION,d.irrigation)],["حقابه و نوبت آب",d.waterRight],["فصل کشت",d.season],["مشارکت در محصول",d.cropShareNotes],["جزئیات کاربرد",Object.entries(d.purposeDetails?.[d.primaryPurpose]||{}).map(([k,v])=>Array.isArray(v)?v.join("، "):v).filter(Boolean).join("، ")],["شرایط خاص",d.requirements]];return <article className="parking-details-section"><div className="parking-details-section__heading"><div className="parking-details-section__icon">🌱</div><div><span>{isWanted?"درخواست زمین":"عرضه زمین"}</span><h2>مشخصات تخصصی اجاره زمین</h2></div></div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,padding:"12px 0"}}>{rows.filter(([,v])=>v&&v!=="تعیین نشده").map(([name,v])=><div key={name} style={{padding:12,border:"1px solid #eee1d6",borderRadius:12}}><small style={{display:"block",color:"#786b60"}}>{name}</small><strong style={{whiteSpace:"pre-wrap"}}>{v}</strong></div>)}</div><p style={{fontSize:13}}>کاربرد پیشنهادی به معنی تأیید مجوز قانونی نیست.</p></article>})()}
               {category === "shop" && isWanted && (()=>{const d=readShopRequest(parking.description).data;const rows=[
                 ["نوع فضای تجاری",shopOptionLabel(SHOP_TYPES,d.spaceType)],["شرح نوع دیگر",d.spaceType==="other"?d.otherSpaceType:""],["فعالیت",d.activity==="other"?d.otherActivity:shopOptionLabel(SHOP_ACTIVITIES,d.activity)],
                 ["متراژ موردنیاز",shopRequestAreaText(d)||"تعیین نشده"],

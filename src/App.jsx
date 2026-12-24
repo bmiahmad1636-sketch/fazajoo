@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -10,6 +11,7 @@ import {
   useLocation,
 } from "react-router-dom";
 
+import { sessionProfile } from "./utils/sessionProfile";
 import Header from "./components/Header";
 import { shouldUseAdminHeader } from "./components/adminHeaderCMS02";
 import SiteFooterFT01 from "./components/SiteFooterFT01";
@@ -133,8 +135,7 @@ function AgentRoute({
   profileLoading,
   children,
 }) {
-  // Profile is derived in a later effect. Do not redirect a valid deep link
-  // (or render the previous account's panel) while that update is pending.
+  // Only render agent content for a matching session and profile.
   const profilePending = user && (!userProfile ||
     userProfile.id !== (user.backendId || user.id || user.uid || "") ||
     userProfile.accountType !== (user.accountType || "user") ||
@@ -239,11 +240,10 @@ function App() {
   const [authLoading, setAuthLoading] =
     useState(true);
 
-  const [userProfile, setUserProfile] =
-    useState(null);
-
-  const [profileLoading, setProfileLoading] =
-    useState(true);
+  // Guards and navigation must see the same user and role on the first
+  // authenticated render, including a direct visit or a page reload.
+  const userProfile = useMemo(() => sessionProfile(user), [user]);
+  const profileLoading = authLoading;
 
   useEffect(() => {
     let active = true;
@@ -297,62 +297,6 @@ function App() {
       document.removeEventListener("visibilitychange", checkOnReturn);
     };
   }, []);
-
-  useEffect(() => {
-    if (!user) {
-      setUserProfile(null);
-      setProfileLoading(false);
-      return;
-    }
-
-    setProfileLoading(true);
-
-    const backendProfile = {
-      id:
-        user.backendId ||
-        user.id ||
-        user.uid ||
-        "",
-      phone:
-        user.phone || "",
-      displayName:
-        user.displayName ||
-        user.fullName ||
-        "",
-      fullName:
-        user.fullName ||
-        user.displayName ||
-        "",
-      accountType:
-        user.accountType ||
-        "user",
-      systemRole:
-        user.systemRole ||
-        "user",
-      agencyStatus:
-        user.agencyStatus ||
-        "none",
-      agencyName:
-        user.agencyName ||
-        "",
-      agentName:
-        user.agentName ||
-        "",
-      agencyCity:
-        user.agencyCity ||
-        "",
-      agencyAddress:
-        user.agencyAddress ||
-        "",
-      agencyLicenseNumber:
-        user.agencyLicenseNumber ||
-        "",
-      backendAuth: true,
-    };
-
-    setUserProfile(backendProfile);
-    setProfileLoading(false);
-  }, [user]);
 
   // These pages use the private, consent-filtered feed. Resume the public
   // loader on navigation to a route that consumes public spaces.
