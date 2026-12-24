@@ -4,6 +4,8 @@ const { pool } = require("../db/pool");
 const { generateOtpCode, hashOtpCode, verifyOtpCode, sendOtpSms } = require("./otp.service");
 const { issueSessionToken } = require("./session.service");
 
+const { checkPolicy, recordAcceptance, changedPolicy } = require("./registrationPolicy.cjs");
+
 const PURPOSE = "registration";
 const PENDING = "registration_sending";
 const TTL = 120;
@@ -78,7 +80,9 @@ async function member(db, phone) {
   return existing.rowCount > 0;
 }
 
-async function reserve(db, phone, id, code) {
+async function reserve(db, phone, id, code, policyVersion) {
+  const { policy, failure } = await checkPolicy(db, policyVersion);
+  if (failure) return failure;
   // Existing accounts (including disabled accounts) are never changed or sent a signup code.
   if (await member(db, phone)) return accepted(id);
   const recent = await db.query(
@@ -98,17 +102,17 @@ async function reserve(db, phone, id, code) {
      WHERE phone=$1 AND purpose IN ($2,$3) AND consumed_at IS NULL`,
     [phone, PURPOSE, PENDING]);
   await db.query(
-    `INSERT INTO auth_otp_codes (id,phone,code_hash,purpose,created_at,expires_at,max_attempts)
-     VALUES ($1,$2,$3,$4,clock_timestamp(),clock_timestamp()+interval '20 seconds',$5)`,
-    [id, phone, hashOtpCode(codeInput(id, phone, code)), PENDING, MAX_ATTEMPTS]);
+    `INSERT INTO auth_otp_codes (id,phone,code_hash,purpose,created_at,expires_at,max_attempts,registration_policy_version)
+     VALUES ($1,$2,$3,$4,clock_timestamp(),clock_timestamp()+interval '20 seconds',$5,$6)`,
+    [id, phone, hashOtpCode(codeInput(id, phone, code)), PENDING, MAX_ATTEMPTS, policy.version]);
   return null;
 }
 
-async function requestCode(phone) {
+async function requestCode(phone, policyVersion) {
   if (!isAvailable()) return unavailable();
   const id = randomUUID();
   const code = generateOtpCode();
-  const result = await withPhone(phone, db => reserve(db, phone, id, code));
+  const result = await withPhone(phone, db => reserve(db, phone, id, code, policyVersion));
   if (result) return result;
   let timer;
   try {
@@ -137,7 +141,7 @@ async function requestCode(phone) {
   return enabled.rowCount === 1 ? accepted(id) : unavailable();
 }
 
-async function confirmRegistration({phone, challengeId, code, fullName, password}) {
+async function confirmRegistration({phone, challengeId, code, fullName, password, policyVersion}) {
   if (!isAvailable()) return unavailable();
   const pin = digits(code);
   if (typeof challengeId !== "string" ||
@@ -145,12 +149,15 @@ async function confirmRegistration({phone, challengeId, code, fullName, password
       !/^\d{6}$/.test(pin)) return invalid();
 
   return withPhone(phone, async db => {
+    const { policy, failure } = await checkPolicy(db, policyVersion);
+    if (failure) return failure;
     const params = [challengeId, phone, PURPOSE];
     const current = await db.query(
-      `SELECT code_hash FROM auth_otp_codes WHERE id=$1 AND phone=$2 AND purpose=$3
+      `SELECT code_hash, registration_policy_version FROM auth_otp_codes WHERE id=$1 AND phone=$2 AND purpose=$3
        AND consumed_at IS NULL AND expires_at>clock_timestamp() AND attempts<max_attempts
        FOR UPDATE`, params);
     if (!current.rowCount) return invalid();
+    if (current.rows[0].registration_policy_version !== policy.version) return changedPolicy();
     const stored = current.rows[0].code_hash;
     if (!stored.startsWith("hmac-sha256:") || !verifyOtpCode(stored, codeInput(challengeId, phone, pin))) {
       // Return normally so the failed attempt is committed.
@@ -172,6 +179,7 @@ async function confirmRegistration({phone, challengeId, code, fullName, password
       [randomUUID(),phone,passwordHash,fullName]);
     if (created.rowCount !== 1) return invalid();
     const user = created.rows[0];
+    await recordAcceptance(db, user.id, policy);
     const token = await issueSessionToken(user, db);
     return { status: 201, body: { ok: true, token, user, message: "شماره تأیید شد و حساب شما ساخته شد." } };
   });

@@ -18,8 +18,8 @@ test('password login passes phone and password to the existing service',()=>asse
 test('password reset uses the separate reset request and confirm services',()=>{const text=compact(login);assert.ok(text.includes('awaitrequestPasswordResetCode({phone})'));assert.ok(text.includes('awaitconfirmPasswordReset({phone,code,newPassword,})'));});
 test('registration sends name, phone and password with the approved signup challenge only',()=>{
   const text=compact(register);
-  assert.ok(text.includes('awaitrequestRegistrationCode({phone:formData.phone,acceptedRules})'));
-  assert.ok(text.includes('awaitregisterWithPhoneAndPassword({displayName:formData.displayName,phone:formData.phone,password:formData.password,challengeId:challenge.id,code,acceptedRules,})'));
+  assert.ok(text.includes('awaitrequestRegistrationCode({phone:formData.phone,acceptedRules,policyVersion})'));
+  assert.ok(text.includes('awaitregisterWithPhoneAndPassword({displayName:formData.displayName,phone:formData.phone,password:formData.password,challengeId:challenge.id,code,acceptedRules,policyVersion,})'));
 });
 test('OTP resend controls remain disabled during requests and waiting period',()=>{const text=compact(login);assert.ok(text.includes('onClick={handleResendOtp}disabled={loading||resendSeconds>0}'));assert.ok(text.includes('onClick={handleResendPasswordReset}disabled={loading||resendSeconds>0}'));});
 test('both one-time-code forms retain code focus and edit-number controls',()=>{assert.equal((login.match(/ref=\{\s*codeInputRef\s*\}/g)||[]).length,2);assert.equal((login.match(/onClick=\{\s*handleEditPhone\s*\}/g)||[]).length,2);});

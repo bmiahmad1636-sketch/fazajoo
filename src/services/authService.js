@@ -434,10 +434,10 @@ async function backendLogin(
 // ======================================================
 
 // Do not retry a non-idempotent signup request after an ambiguous network error.
-export async function requestRegistrationCode({phone, acceptedRules}) {
+export async function requestRegistrationCode({phone, acceptedRules, policyVersion}) {
   const data = await apiRequest("/auth/register/request", {
     method: "POST",
-    body: JSON.stringify({phone:normalizePhoneNumber(phone), acceptedRules}),
+    body: JSON.stringify({phone:normalizePhoneNumber(phone), acceptedRules, policyVersion}),
   }, 1);
   if (!data?.challengeId || !Number.isInteger(data.expiresIn) || !Number.isInteger(data.retryAfter)) {
     throw new Error("درخواست کد ثبت‌نام انجام نشد.");
@@ -509,13 +509,13 @@ export async function initializeAuthSession() {
 // ======================================================
 
 export async function registerWithPhoneAndPassword({
-  phone, password, displayName, challengeId, code, acceptedRules,
+  phone, password, displayName, challengeId, code, acceptedRules, policyVersion,
 }) {
   const data = await apiRequest("/auth/register/confirm", {
     method: "POST",
     body: JSON.stringify({
       phone:normalizePhoneNumber(phone), password, fullName:displayName.trim(),
-      challengeId, code:convertDigitsToEnglish(code), acceptedRules,
+      challengeId, code:convertDigitsToEnglish(code), acceptedRules, policyVersion,
     }),
   }, 1);
   if (!data?.ok || !data.token || !data.user?.id || data.user.phone !== normalizePhoneNumber(phone)) {

@@ -9,6 +9,8 @@ import {
   registerWithPhoneAndPassword,
 } from "../services/authService";
 
+import { getPublishedSiteContent } from "../services/siteContentCMS01Service";
+import RegistrationPolicy from "./RegistrationPolicy";
 import "./Register.css";
 import "./AuthWorkspaceAU01.css";
 
@@ -26,7 +28,31 @@ function Register() {
   const [showConfirmPassword, setShowConfirmPassword] =
     useState(false);
 
-  const [acceptedRules, setAcceptedRules] = useState(false);
+  const [policySource, setPolicySource] = useState(null);
+  const [policyRequest, setPolicyRequest] = useState(0);
+  const [acceptedVersion, setAcceptedVersion] = useState(null);
+  const policyVersion = policySource?.registrationVersion;
+  const acceptedRules = Boolean(policyVersion && acceptedVersion === policyVersion);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      controller.abort();
+      setPolicySource({ failed:true });
+    }, 12000);
+    getPublishedSiteContent(controller.signal)
+      .then(data => {
+        if (!controller.signal.aborted) setPolicySource(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPolicySource({ failed:true });
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [policyRequest]);
 
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -51,6 +77,20 @@ function Register() {
   useEffect(() => {
     if (challenge && !loading) codeInput.current?.focus();
   }, [challenge, loading]);
+
+  function reloadPolicy() {
+    setPolicySource(null);
+    setAcceptedVersion(null);
+    setChallenge(null);
+    setCode("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setPolicyRequest(value => value + 1);
+  }
+
+  function reviewPolicyFailure(failure) {
+    if (failure.data?.code?.startsWith("SIGNUP_POLICY_")) reloadPolicy();
+  }
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -122,10 +162,11 @@ function Register() {
     setError("");
     setCode("");
     try {
-      const result = await requestRegistrationCode({phone:formData.phone, acceptedRules});
+      const result = await requestRegistrationCode({phone:formData.phone, acceptedRules, policyVersion});
       waitBeforeResend(result.retryAfter);
       setChallenge({id:result.challengeId, expires:Date.now() + result.expiresIn * 1000});
     } catch (failure) {
+      reviewPolicyFailure(failure);
       if (failure.data?.retryAfter) waitBeforeResend(failure.data.retryAfter);
       if (failure.status === 503) setChallenge(null);
       setError(failure.message || "ارسال کد انجام نشد.");
@@ -163,10 +204,12 @@ function Register() {
         challengeId: challenge.id,
         code,
         acceptedRules,
+        policyVersion,
       });
       navigate("/", { replace:true, state:{message:"حساب شما با موفقیت ساخته شد."} });
     } catch (failure) {
       setCode("");
+      reviewPolicyFailure(failure);
       setError(failure.status ? failure.message :
         "ارتباط قطع شد. اگر تأیید انجام شده، با رمز عبور وارد شوید. در غیر این صورت دوباره تلاش کنید.");
     } finally {
@@ -427,21 +470,18 @@ function Register() {
                   </div>
                 </div>
 
-                <label className="register-rules">
-                  <input
-                    type="checkbox"
-                    checked={acceptedRules}
-                    onChange={(event) => {
-                      setAcceptedRules(event.target.checked);
-                      setError("");
-                    }}
-                    disabled={loading}
-                  />
-
-                  <span>
-                    قوانین استفاده و حریم خصوصی فضاجو را می‌پذیرم.
-                  </span>
-                </label>
+                <RegistrationPolicy source={policySource} retry={reloadPolicy}
+                  consent={
+                    <input type="checkbox" id="signup-consent" aria-labelledby="signup-consent-text"
+                      checked={acceptedRules}
+                      onChange={event => {
+                        setAcceptedVersion(event.target.checked ? policyVersion : null);
+                        setError("");
+                      }}
+                      disabled={loading}
+                    />
+                  }
+                />
 
                 <button className="register-submit-button" type="submit"
                   disabled={loading || !isValidIranianPhoneNumber(formData.phone) ||

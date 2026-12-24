@@ -35,11 +35,23 @@ export default function AdminSiteContentCMS01() {
   async function publish(){setBusy(true);setError('');setNotice('');try{apply(await publishSiteContent(state.version));setNotice('نسخه ذخیره‌شده منتشر شد.');window.dispatchEvent(new Event('fazajoo:site-content-published'));}catch(e){setError(e.message);}finally{setBusy(false);}}
   async function image(id,file){if(!file)return;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>CMS_MAX_IMAGE){setError('تصویر PNG، JPEG یا WebP تا ۹۶ کیلوبایت انتخاب کنید.');return;}setImageBusy(true);setError('');try{const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});update('licenses',id,{imageData:data});}catch{setError('خواندن تصویر انجام نشد.');}finally{setImageBusy(false);}}
   const disabled=busy||imageBusy;
+  const readyForSignup = doc => ["terms","privacy"].every(id => {
+    const page = doc?.pages?.[id];
+    return page?.status === "ready" && /\p{L}/u.test(page.body);
+  });
+  const publishedSupport = resolveFooterContent({content:toFooterContent(state?.published)});
+  const hasSupport = publishedSupport.contacts.some(item => item.href) ||
+    publishedSupport.pages.some(item => item.id === "contact");
   return <main className="cms01-admin" dir="rtl">
     <header className="cms01-head"><div><small>میز کار مدیریت / هویت سایت</small><h1>مدیریت محتوا و هویت فضاجو</h1><p>پیش‌نویس، پیش‌نمایش و انتشار کنترل‌شده اطلاعات عمومی سایت</p></div><button type="button" onClick={reload} disabled={disabled}>بارگذاری مجدد</button></header>
     {error&&<p className="cms01-error" role="alert">{error}</p>}{notice&&<p className="cms01-notice" role="status">{notice}</p>}
     {!draft?<p role="status">{error?'دریافت اطلاعات انجام نشد.':'در حال دریافت تنظیمات...'}</p>:<>
       <div className="cms01-summary"><span>نسخه <b>{state.version}</b></span><span>آخرین انتشار: {date(state.publishedAt)}</span><strong>{dirty?'تغییرات ذخیره‌نشده':unpublished?'پیش‌نویس منتشرنشده':'همگام با نسخه منتشرشده'}</strong></div>
+      <p className={readyForSignup(state.published) ? "cms01-notice" : "cms01-error"}>
+        {readyForSignup(state.published) ? "قوانین و حریم خصوصی منتشر شده‌اند." :
+          "برای فعال شدن ثبت‌نام، قوانین و حریم خصوصی را با متن کامل منتشر کنید."}
+        {!hasSupport && " راه تماس پشتیبانی هنوز منتشر نشده است."}
+      </p>
       <div className="cms01-layout"><section className="cms01-editor"><nav aria-label="دسته اطلاعات">{tabs.map(([id,title])=><button key={id} type="button" aria-pressed={tab===id} onClick={()=>setTab(id)}>{title}</button>)}</nav>
         {tab==='pages'&&<div className="cms03-page-picker"><label>صفحه موردنظر برای ویرایش<select value={pageId} onChange={e=>setPageId(e.target.value)}>{footerContent.pages.map(({id,label})=><option key={id} value={id}>{label}{draft.pages[id].status==='ready'?' — فعال در انتشار بعدی':''}</option>)}</select></label><small>تغییر صفحه، متن‌های واردشده را پاک نمی‌کند. ذخیره پیش‌نویس برای تمام بخش‌ها انجام می‌شود.</small></div>}
         <div className={`cms03-fields cms03-fields--${tab}`}>
@@ -52,6 +64,8 @@ export default function AdminSiteContentCMS01() {
           </>}</fieldset>;})}
         </div>
       </section><aside className="cms01-actions"><h2>کنترل انتشار</h2><p>ذخیره پیش‌نویس هیچ تغییری در سایت عمومی ایجاد نمی‌کند. انتشار فقط نسخه ذخیره‌شده را اعمال می‌کند.</p><button type="button" disabled={disabled||!dirty} onClick={save}>ذخیره پیش‌نویس</button><button type="button" disabled={disabled} onClick={()=>setPreview(true)}>مشاهده پیش‌نمایش</button>
+      {readyForSignup(state.published) && !readyForSignup(draft) &&
+        <p role="alert" className="cms01-error">انتشار این تغییر، ثبت‌نام جدید را متوقف می‌کند.</p>}
       <label className="cms01-toggle"><input type="checkbox" disabled={disabled||dirty||!unpublished} checked={confirm} onChange={e=>setConfirm(e.target.checked)}/> صحت اطلاعات عمومی و مجوزها را بررسی کرده‌ام.</label><button className="cms01-primary" type="button" disabled={disabled||dirty||!unpublished||!confirm} onClick={publish}>انتشار در سایت</button><small>اطلاعات خصوصی، رمز یا کلید دسترسی را وارد نکنید.</small></aside></div>
       <Preview doc={draft} open={preview} onClose={()=>setPreview(false)}/>
       <details className="cms01-audit"><summary>۳۰ رویداد اخیر مدیریت محتوا <span>({state.audit.length})</span></summary>{!state.audit.length?<p>هنوز تغییری ثبت نشده است.</p>:<ul>{state.audit.map(item=><li key={item.id}><strong>{item.action==='publish'?'انتشار':'ذخیره پیش‌نویس'} · نسخه {item.version}</strong><span>{date(item.created_at)}</span><small>{item.changed_keys.map(labelFor).join('، ')}</small><small dir="ltr">{item.actor_id||'—'}</small></li>)}</ul>}</details>

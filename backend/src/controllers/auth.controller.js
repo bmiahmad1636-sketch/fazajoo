@@ -123,7 +123,7 @@ const signup = require("../services/registrationSms.cjs");
 function signupHandler(confirm) {
   return async function registration(request, response) {
     response.set("Cache-Control", "no-store");
-    const { phone: input, password, fullName, code, challengeId, acceptedRules } = request.body || {};
+    const { phone: input, password, fullName, code, challengeId, acceptedRules, policyVersion } = request.body || {};
     const phone = signup.registrationPhone(input);
     if (!phone || acceptedRules !== true) {
       return response.status(400).json({ ok:false, message:"شماره موبایل و پذیرش قوانین را بررسی کنید." });
@@ -135,8 +135,8 @@ function signupHandler(confirm) {
     }
     try {
       const result = confirm
-        ? await signup.confirmRegistration({phone, fullName:name, password, code, challengeId})
-        : await signup.requestCode(phone);
+        ? await signup.confirmRegistration({phone, fullName:name, password, code, challengeId, policyVersion})
+        : await signup.requestCode(phone, policyVersion);
       if (result.status === 201) result.body.user = safeUser(result.body.user);
       if (result.status === 429) response.set("Retry-After", String(result.body.retryAfter));
       return response.status(result.status).json(result.body);

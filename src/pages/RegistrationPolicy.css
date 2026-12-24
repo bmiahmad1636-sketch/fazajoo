@@ -1,0 +1,95 @@
+.signup-policy {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  color: #355749;
+  font-size: 13px;
+  line-height: 1.95;
+}
+.au01-page .signup-policy .register-rules {
+  font-size: inherit;
+  line-height: inherit;
+  color: #243f35;
+  cursor: default;
+}
+.au01-page .signup-policy .register-rules input {
+  margin-block-start: 3px;
+  width: 19px;
+  height: 19px;
+}
+.signup-policy :is(input,label,button) { cursor: pointer; }
+.signup-policy a, .registration-reader a {
+  font-weight: 700;
+  color: #185746;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.signup-policy > a { font-size: 12px; }
+.signup-policy :focus-visible { outline: 2px solid #aa4809; outline-offset: 3px; }
+.signup-policy-wait {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  background: #fff6ec;
+  color: #753506;
+  border-radius: 12px;
+}
+.signup-policy-wait button {
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+}
+.registration-reader {
+  width: min(660px, calc(100vw - 28px));
+  max-width: none;
+  max-height: 86vh;
+  max-height: 86dvh;
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 20px;
+  background: white;
+  color: #243e34;
+  font: inherit;
+  overflow: hidden;
+  box-shadow: 0 15px 70px #09241b40;
+}
+.registration-reader[open] { display: flex; flex-direction: column; }
+.registration-reader::backdrop { background: rgb(9 34 27 / 58%); }
+body:has(.registration-reader[open]) { overflow: hidden; }
+.registration-reader header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  background: #15382e;
+  color: white;
+}
+.registration-reader header h2 { margin: 0; font-size: 17px; color: inherit; }
+.registration-reader header button {
+  padding: 8px 14px;
+  border: none;
+  background: #fff2df;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 700;
+  color: #663006;
+}
+.registration-reader section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 18px 22px 24px;
+  font-size: 15px;
+  line-height: 2.15;
+}
+.registration-reader section:focus-visible { outline-offset: -4px; }

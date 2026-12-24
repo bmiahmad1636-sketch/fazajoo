@@ -3,7 +3,15 @@ const {pool,query}=require('../db/pool');
 const {normalizeDocument,fromStorage,publicDocument,changedKeys,bad}=require('./siteContentCMS01.validation');
 const select='SELECT version,draft,published,updated_at,published_at FROM site_content_cms01 WHERE id=1';
 function state(row) { if(!row) throw bad('ابتدا مهاجرت CMS01 را اجرا کنید.',503); return {version:row.version,draft:fromStorage(row.draft),published:fromStorage(row.published),updatedAt:row.updated_at,publishedAt:row.published_at}; }
-async function readPublic() {const row=(await query('SELECT published,published_at FROM site_content_cms01 WHERE id=1')).rows[0]; if(!row) throw bad('محتوا در دسترس نیست.',503); return {ok:true,content:publicDocument(row.published),publishedAt:row.published_at};}
+const { policyFromPublic } = require('./registrationPolicy.cjs');
+async function readPublic() {
+  const { rows } = await query('SELECT published,published_at FROM site_content_cms01 WHERE id=1');
+  const row = rows[0];
+  if (!row) throw bad('محتوا در دسترس نیست.',503);
+  const content = publicDocument(row.published);
+  const policy = row.published_at ? policyFromPublic(content) : null;
+  return { ok:true, content, publishedAt:row.published_at, registrationVersion:policy?.version ?? null };
+}
 async function readAdmin() {const current=state((await query(select)).rows[0]); const audit=(await query('SELECT id,actor_id,action,version,changed_keys,created_at FROM site_content_audit_cms01 ORDER BY id DESC LIMIT 30')).rows; return {ok:true,...current,audit};}
 async function mutate(actor,body,action) {
   if(!body || !Number.isSafeInteger(body.version) || body.version<1 || Object.keys(body).some(k=>!(action==='save'?['version','draft']:['version','confirm']).includes(k))) throw bad('نسخه درخواست معتبر نیست.');
