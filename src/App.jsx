@@ -298,37 +298,38 @@ function App() {
     };
   }, []);
 
-  // These pages use the private, consent-filtered feed. Resume the public
-  // loader on navigation to a route that consumes public spaces.
-  const usesAgencyFeed = /^\/agency(?:\/(?:applicants|collaboration))?\/?$/.test(pathname);
+  // Refresh only views that consume the public catalogue. Details perform
+  // their own check, and the private agency feed has its own lifecycle.
+  const usesCatalog = /^\/(?:parking|find-for-me|chat\/[^/]+)?\/?$/i.test(pathname);
   useEffect(() => {
-    if (usesAgencyFeed) return;
-    let active = true;
-
-    const loadSpaces = async () => {
-      setParkingsLoading(true);
+    if (!usesCatalog) return;
+    let generation = 0;
+    const loadSpaces = async (background = false) => {
+      const current = ++generation;
+      if (!background) setParkingsLoading(true);
       setParkingsError("");
       try {
         const backendSpaces = await getSpaces();
-        if (!active) return;
-        setParkings(backendSpaces);
+        if (current === generation) setParkings(backendSpaces);
       } catch (error) {
+        if (current !== generation) return;
         console.error("Load backend spaces error:", error);
-        if (!active) return;
         setParkings([]);
         setParkingsError("دریافت آگهی‌ها از سرور فضاجو انجام نشد.");
       } finally {
-        if (active) setParkingsLoading(false);
+        if (current === generation) setParkingsLoading(false);
       }
     };
-
+    const refresh = () => loadSpaces(true);
     loadSpaces();
-    window.addEventListener("fazajoo:spaces-changed", loadSpaces);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("fazajoo:spaces-changed", refresh);
     return () => {
-      active = false;
-      window.removeEventListener("fazajoo:spaces-changed", loadSpaces);
+      generation++;
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("fazajoo:spaces-changed", refresh);
     };
-  }, [usesAgencyFeed]);
+  }, [usesCatalog]);
 
   const deleteParking = (id) => {
     setParkings((currentParkings) =>
@@ -422,7 +423,6 @@ function App() {
           path="/parking/:id"
           element={
             <ParkingDetails
-              parkings={parkings}
               deleteParking={
                 deleteParking
               }

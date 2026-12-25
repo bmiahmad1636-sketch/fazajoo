@@ -35,7 +35,13 @@ export function useEffect(effect,deps) {
   });
 }
 export const useLayoutEffect=useEffect;
-export const testWindow = {scrollTo:noop, requestAnimationFrame:noop, setTimeout:noop,
+export const testWindow = {scrollTo:noop, requestAnimationFrame:noop,
+  setTimeout(run,delay) {
+    const timer={run,delay,cancelled:false};
+    active.timers.push(timer);
+    return timer;
+  },
+  clearTimeout(timer) { if(timer) timer.cancelled=true; },
   setInterval:noop, clearInterval:noop, addEventListener:noop, removeEventListener:noop};
 export const testDocument = {body:{classList:{add:noop,remove:noop}}};
 export const Link='a';
@@ -48,6 +54,7 @@ export const getAuthToken = () => active.user ? 'fixture' : null;
 export const getFavoriteStatus=async()=>false;
 export const getSpaceForEdit=async()=>active.space;
 export const getSpace=getSpaceForEdit;
+export const getMySpaces=async()=>[active.space];
 export const createSpace=async body=>{active.creates.push(snapshot(body));};
 export const updateSpace=async (id,body)=>{active.updates.push({id,body:snapshot(body)});};
 export const showInSiteAlert = message=>active.alerts.push(message);
@@ -65,7 +72,7 @@ export const sendMessage=async (id,text)=>{active.sent.push({id,text});return {i
 export function driver(Page,{space={id:'s1'},user={id:'u1',uid:'u1'},query='',status={},preview,finalDraft}={}) {
   const props={parkings:[space],parking:space};
   const ui={space,user,params:new URLSearchParams(query),status,preview,
-    finalDraft,slots:[],effects:[],creates:[],updates:[],alerts:[],sent:[],routes:[],
+    finalDraft,timers:[],slots:[],effects:[],creates:[],updates:[],alerts:[],sent:[],routes:[],
     navigate:path=>ui.routes.push(path),dirty:true};
   ui.flush=async()=>{
     for(let i=0;i<16;i++){
@@ -80,5 +87,6 @@ export function driver(Page,{space={id:'s1'},user={id:'u1',uid:'u1'},query='',st
     throw Error('Page did not settle');
   };
   ui.act=async fn=>{active=ui;await fn();await ui.flush();};
+  ui.unmount=()=>{ for(const hook of ui.slots) hook?.cleanup?.(); };
   return ui;
 }

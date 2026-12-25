@@ -47,38 +47,40 @@ function Favorites() {
   const [removeDialogTitle, setRemoveDialogTitle] =
     useState("");
 
-  const loadFavorites = async (sessionUser = getCurrentSessionUser()) => {
-    if (!sessionUser) {
-      setFavorites([]);
-      setFavoritesLoading(false);
-      setFavoritesError("");
-      return;
-    }
-
-    setFavoritesLoading(true);
-    setFavoritesError("");
-
-    try {
-      const items = await getFavorites();
-      setFavorites(items);
-    } catch (error) {
-      console.error(
-        "Load favorites error:",
-        error
-      );
-
-      setFavorites([]);
-      setFavoritesError(
-        error?.message ||
-          "دریافت علاقه‌مندی‌ها انجام نشد."
-      );
-    } finally {
-      setFavoritesLoading(false);
-    }
-  };
-
   useEffect(() => {
     let active = true;
+    let revision = 0;
+    const loadFavorites = async (sessionUser = getCurrentSessionUser(), background = false) => {
+      const current = ++revision;
+      if (!sessionUser) {
+        setFavorites([]);
+        setFavoritesLoading(false);
+        setFavoritesError("");
+        return;
+      }
+
+      if (!background) setFavoritesLoading(true);
+      setFavoritesError("");
+
+      try {
+        const items = await getFavorites();
+        if (current === revision) setFavorites(items);
+      } catch (error) {
+        if (current !== revision) return;
+        console.error(
+          "Load favorites error:",
+          error
+        );
+
+        setFavorites([]);
+        setFavoritesError(
+          error?.message ||
+            "دریافت علاقه‌مندی‌ها انجام نشد."
+        );
+      } finally {
+        if (current === revision) setFavoritesLoading(false);
+      }
+    };
 
     const initialUser =
       getCurrentSessionUser();
@@ -109,8 +111,12 @@ function Favorites() {
       handleChanged
     );
 
+    const onFocus = () => loadFavorites(getCurrentSessionUser(), true);
+    window.addEventListener("focus", onFocus);
     return () => {
       active = false;
+      revision++;
+      window.removeEventListener("focus", onFocus);
       unsubscribeAuth();
       window.removeEventListener(
         "fazajoo:favorites-changed",

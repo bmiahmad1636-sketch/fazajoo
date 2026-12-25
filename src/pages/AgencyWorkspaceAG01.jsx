@@ -1,6 +1,7 @@
 import { cityCaption } from "../../shared/match-v2/city-me07.mjs";
 import { Link } from "react-router-dom";
 import { getCategoryLabel } from "../utils/matchingEngine";
+import { agencyRequestSummary } from "../utils/agencyRequestSummaryAG01.js";
 import { agencyPage } from "../utils/agencyWorkspaceAG01.js";
 export { agencyPage };
 export const agencyNumber = value => Number(value).toLocaleString("fa-IR");
@@ -19,7 +20,9 @@ export function AgencyShell({ active, title, subtitle, stats, children }) {
   return <main className="ag01" dir="rtl"><header className="ag01-banner"><div className="ag01-container ag01-banner-inner"><div><small>فضاجو / پنل حرفه‌ای مشاور</small><h1>{title}</h1><p>{subtitle}</p></div><Link className="ag01-primary ag01-create" to="/add-parking">+ ثبت فایل یا درخواست</Link></div></header><div className="ag01-container ag01-workspace"><aside className="ag01-sidebar"><div className="ag01-side-head"><span className="ag01-side-emblem"><Glyph name="grid"/></span><div><strong>فضای کاری مشاور</strong><small>دسترسی‌های تخصصی</small></div></div><nav aria-label="ناوبری پنل مشاور">{links.map(([key,to,label,icon])=><Link key={key} to={to} aria-current={active===key ? "page" : undefined}><Glyph name={icon}/><span>{label}</span><span className="ag01-side-chevron" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" focusable="false"><path d="M10 3.5 5.5 8 10 12.5"/></svg></span></Link>)}</nav><div className="ag01-stats"><h2>خلاصه فعالیت</h2>{stats.map(([label,value])=><div key={label}><span>{label}</span><strong>{agencyNumber(value)}</strong></div>)}</div></aside><div className="ag01-main">{children}</div></div></main>;
 }
 export function AgencySpace({item,label,kind,canOpen,area,budget,workContact=false}) {
-  const areaText = area ?? (Number(item.area)>0 ? `${agencyNumber(item.area)} مترمربع` : "");
+  const areaText = area ?? (kind === "wanted" && item.listingType === "wanted"
+    ? agencyRequestSummary(item).area
+    : Number(item.area)>0 ? `${agencyNumber(item.area)} مترمربع` : "");
   return <div className={`ag01-space ag01-space--${kind}`}><small>{label}</small><h3>{item.title || getCategoryLabel(item)}</h3><div className="ag01-space-meta"><span>{cityCaption(item) || "شهر ثبت نشده"}</span>{areaText && <span>{areaText}</span>}</div>{budget && <p className="ag01-budget">{budget}</p>}{canOpen ? <Link to={`/parking/${item.id}${workContact ? "?contact=agency" : ""}`}>مشاهده جزئیات ←</Link> : <span className="ag01-locked">جزئیات پس از دریافت فرصت</span>}</div>;
 }
 export function AgencyScore({score,status}) {

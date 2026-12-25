@@ -1,6 +1,6 @@
 // Read-only presentation adapter: use the same category-specific finance helpers as ParkingCard.
 import { formatRialPrice } from './priceFormatter.js';
-import { readParkingRequestDetails } from './parkingRequestDetails.js';
+import { readParkingRequestDetails, parkingRequestAreaText } from './parkingRequestDetails.js';
 import { parkingMoneyRows } from './parkingRental.js';
 import { readWarehouseRequest, storageRequestAreaText } from './warehouseRequest.js';
 import { storageMoneyRows } from './storageRental.js';
@@ -8,7 +8,7 @@ import { readShedRequest, shedRequestAreaText } from './shedRequest.js';
 import { industrialMoneyRows } from './industrialRental.js';
 import { readShopRequest, shopRequestAreaText, shopWantedFinancialRows } from './shopRequest.js';
 import { readLandRental } from './landRental.js';
-import { displayedSpaceArea } from './displayedSpaceArea.js';
+import { landRequestAreaText } from './displayedSpaceArea.js';
 import { landContractMoneyRows } from './landContract.js';
 import { readResidentialRequest, residentialRequestAreaText, residentialRequestBudgetText } from './residentialRequest.js';
 import { readVillaRequest, villaRequestAreaText, villaRequestBudgetText } from './villaRequest.js';
@@ -22,11 +22,11 @@ export function agencyRequestSummary(request) {
   let budget = formatRialPrice(request.price,{priceType:request.priceType || '',fallback:'بودجه اعلام نشده'});
   let description = readable(text), parsed, areaFn, budgetFn;
   switch (request.category) {
-    case 'parking': parsed=readParkingRequestDetails(text); areaFn=storageRequestAreaText; budgetFn=d=>money(parkingMoneyRows(d,true)); break;
+    case 'parking': parsed=readParkingRequestDetails(text); areaFn=parkingRequestAreaText; budgetFn=d=>money(parkingMoneyRows(d,true)); break;
     case 'storage': parsed=readWarehouseRequest(text); areaFn=storageRequestAreaText; budgetFn=d=>money(storageMoneyRows(d,true)); break;
     case 'warehouse': parsed=readShedRequest(text); areaFn=shedRequestAreaText; budgetFn=d=>money(industrialMoneyRows(d,true)); break;
     case 'shop': parsed=readShopRequest(text); parsed.hasMetadata=text.startsWith('[FAZAJOO_SHOP_REQUEST:'); areaFn=shopRequestAreaText; budgetFn=d=>money(shopWantedFinancialRows(d)); break;
-    case 'land': parsed=readLandRental(text); areaFn=()=>displayedSpaceArea({...request,area:null}); budgetFn=d=>money(landContractMoneyRows(d,true)); break;
+    case 'land': parsed=readLandRental(text); areaFn=landRequestAreaText; budgetFn=d=>money(landContractMoneyRows(d,true)); break;
     case 'residential': parsed=readResidentialRequest(text); areaFn=residentialRequestAreaText; budgetFn=residentialRequestBudgetText; break;
     case 'villa': parsed=readVillaRequest(text); areaFn=villaRequestAreaText; budgetFn=villaRequestBudgetText; break;
     case 'garden': parsed=readGardenRequest(text); areaFn=gardenRequestAreaText; budgetFn=gardenRequestBudgetText; break;

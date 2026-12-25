@@ -40,6 +40,7 @@ function mapSpace(row) {
 
 async function list(req, res) {
   try {
+    res.set("Cache-Control", "private, no-store");
     const result = await query(
       `
         SELECT
@@ -48,6 +49,7 @@ async function list(req, res) {
         FROM favorites f
         INNER JOIN spaces s
           ON s.id = f.space_id
+        JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE AND s.status <> 'inactive'
         WHERE f.user_id = $1
         ORDER BY f.created_at DESC
       `,
@@ -71,13 +73,16 @@ async function list(req, res) {
 }
 
 async function status(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
     const result = await query(
       `
         SELECT 1
-        FROM favorites
-        WHERE user_id = $1
-          AND space_id = $2
+        FROM favorites f
+        JOIN spaces s ON s.id=f.space_id
+        JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE AND s.status <> 'inactive'
+        WHERE f.user_id = $1
+          AND f.space_id = $2
         LIMIT 1
       `,
       [req.user.id, req.params.spaceId]
@@ -99,7 +104,9 @@ async function status(req, res) {
 async function add(req, res) {
   try {
     const space = await query(
-      `SELECT id FROM spaces WHERE id = $1 LIMIT 1`,
+      `SELECT s.id FROM spaces s
+       JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE AND s.status <> 'inactive'
+       WHERE s.id=$1 LIMIT 1`,
       [req.params.spaceId]
     );
 

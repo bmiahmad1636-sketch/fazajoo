@@ -127,7 +127,6 @@ function ShopMoneyRows({ items, compact = false, stacked = false, ariaLabel = "�
 }
 
 function ParkingDetails({
-  parkings = [],
   deleteParking,
 }) {
   const { id } = useParams();
@@ -172,26 +171,32 @@ function ParkingDetails({
     return unsubscribe;
   }, []);
 
-  const cachedParking = useMemo(() => {
-    return parkings.find(
-      (item) =>
-        String(item.id) === String(id)
-    );
-  }, [parkings, id]);
-
   const [contactParams] = useSearchParams();
   const workEntry = contactParams.get("contact") === "agency";
   const [detail, setDetail] = useState(null);
-  // A new agency result can postdate the public listing cache.
+  // A list cached before a suspension cannot authorize a detail view.
   useEffect(() => {
-    if (!workEntry) { setDetail(null); return; }
-    let live = true;
-    getSpace(id, {cache:"no-store"}).then(item => {
-      if (live) setDetail({id, item: item?.id === id && item.status === "active" ? item : null});
-    }).catch(() => { if (live) setDetail({id, item:null}); });
-    return () => { live = false; };
+    let generation = 0;
+    const refresh = async () => {
+      const current = ++generation;
+      let item = null;
+      try {
+        const space = await getSpace(id, {cache:"no-store"});
+        if (space?.id === id && space.status !== "inactive" && (!workEntry || space.status === "active")) item = space;
+      } catch {
+        // Do not fall back to a previously visible card on a failed check.
+      }
+      if (current === generation) setDetail({id, workEntry, item});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      generation++;
+      window.removeEventListener("focus", refresh);
+    };
   }, [workEntry, id]);
-  const parking = workEntry ? (detail?.id === id ? detail.item : null) : cachedParking;
+  const checked = detail?.id === id && detail.workEntry === workEntry;
+  const parking = checked ? detail.item : null;
   const needsWorkPreview = requiresWorkPreview(user, parking, contactParams.get("contact"));
   const previewKey = needsWorkPreview ? JSON.stringify([parking.id,user.uid || user.id,user.agencyStatus,parking.agencyNetworkConsent,parking.status,parking.ownerIsApprovedAgent,parking.ownerId]) : "";
   const [workPreview, setWorkPreview] = useState(null);
@@ -619,7 +624,7 @@ function ParkingDetails({
     }
   };
 
-  if (workEntry && detail?.id !== id) return <main role="status">در حال دریافت آگهی…</main>;
+  if (!checked) return <main role="status">در حال دریافت آگهی…</main>;
   if (!parking) {
     return (
       <main className="parking-details-not-found">

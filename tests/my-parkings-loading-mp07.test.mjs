@@ -24,9 +24,9 @@ test("MP07 preserves real data loading, filtering and status changes byte-for-by
  const end=jsx.indexOf("  if (!user && !loading)",start);
  assert.equal(hash(jsx.slice(start,end)), "fb643b6f1f13fad392ae00ed17b4a40a9f539d213b25845055f9e2d9071409e6");
 });
-test("MP07 preserves real listing card rendering byte-for-byte",()=>{
+test("MP07 preserves the E2E01 card layout including request area and budget",()=>{
  const start=jsx.indexOf("          ) : filteredParkings.length");
- assert.equal(hash(jsx.slice(start)), "e4d31079003980a99c3f72614f33e5d82b91df5c5b9469c40f6cff0d491df5ab");
+ assert.equal(hash(jsx.slice(start)), "7f0969b4a050dde1aa32f0976b7d21b6b5080da00a60746c76b28e3a1db14ce2");
 });
 test("MP07 reuses approved responsive card sizes and respects reduced motion",()=>{
  assert.match(jsx,/import "\.\/MyParkingsDemandArtED14\.css";\s*import "\.\/MyParkingsLoadingMP07\.css";/);

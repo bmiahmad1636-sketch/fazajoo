@@ -376,6 +376,7 @@ async function notifications(req, res) {
               s.image_url AS space_image_url
        FROM (${smartInbox}) n
        LEFT JOIN spaces s ON s.id=n.space_id
+       AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=s.owner_id AND owner.is_active IS TRUE)
        ORDER BY n.created_at DESC, n.id DESC
        LIMIT 50`,
       [req.user.id]

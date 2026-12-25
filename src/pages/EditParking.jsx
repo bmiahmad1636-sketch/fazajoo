@@ -3,6 +3,7 @@ import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me0
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -233,6 +234,8 @@ function EditParking() {
   const { id } = useParams();
   const navigate = useNavigate();
   const mapJourneyRef = useRef(null);
+  const saving = useRef(null);
+  const [savedForm, setSavedForm] = useState(null);
   const revealSelectedCity = () => {
     window.setTimeout(() => revealCityMap(mapJourneyRef.current), 100);
   };
@@ -283,6 +286,20 @@ function EditParking() {
     setInitialForm(nextForm);
     setErrors({});
   }, [parking]);
+
+  // A response from a previous route must never update this form or redirect it.
+  useLayoutEffect(() => {
+    setLoading(false);
+    setShowSuccess(false);
+    setSavedForm(null);
+    return () => { saving.current = null; };
+  }, [id]);
+
+  useLayoutEffect(() => {
+    if (!savedForm || savedForm.id !== id || savedForm.form !== form) return;
+    const timer = window.setTimeout(() => navigate(`/parking/${id}`), 1800);
+    return () => window.clearTimeout(timer);
+  }, [savedForm, form, navigate, id]);
 
   const hasChanges = useMemo(() => {
     return JSON.stringify(form) !==
@@ -539,6 +556,9 @@ function EditParking() {
       return;
     }
 
+    const attempt = {};
+    saving.current = attempt;
+    setSavedForm(null);
     setLoading(true);
     setShowSuccess(false);
 
@@ -613,6 +633,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
 
     try {
       await updateSpace(id, updatedData);
+      if (saving.current !== attempt) return;
 
       const nextInitialForm = {
         ...form,
@@ -629,10 +650,9 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
       setInitialForm(nextInitialForm);
       setShowSuccess(true);
 
-      window.setTimeout(() => {
-        navigate(`/parking/${id}`);
-      }, 1800);
+      setSavedForm({id, form: nextInitialForm});
     } catch (error) {
+      if (saving.current !== attempt) return;
       console.error(
         "خطا در ویرایش آگهی:",
         error
@@ -640,7 +660,10 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
 
       showInSiteAlert("ویرایش آگهی انجام نشد. دوباره تلاش کنید.", "ویرایش آگهی");
     } finally {
-      setLoading(false);
+      if (saving.current === attempt) {
+        saving.current = null;
+        setLoading(false);
+      }
     }
   };
 

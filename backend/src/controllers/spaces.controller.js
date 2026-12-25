@@ -26,6 +26,15 @@ function cleanSystems(value, allowed) {
 }
 const FIELDS = `id, listing_type, category, custom_category, category_label, status, title, city, area, price, price_type, phone, phone_visible, image_url, image_urls, residential_details, villa_details, garden_details, shop_details, space_attributes, description, agency_network_consent, location_lat, location_lng, media_items, legal_hold, owner_id, created_at, updated_at`;
 
+// Only public reads depend on the owner's current status. Keep the listing's
+// own moderation state intact, including when a suspension is lifted.
+const PUBLIC_SPACE = `
+  SELECT s.*,
+    (u.account_type = 'agent' AND u.agency_status = 'approved') AS owner_is_approved_agent
+  FROM spaces s
+  JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE
+  WHERE s.status <> 'inactive'`;
+
 let imageSchemaPromise = null;
 function ensureImageSchema() {
   if (!imageSchemaPromise) {
@@ -577,21 +586,10 @@ function validate(space) {
 }
 
 async function list(req, res) {
+  res.set("Cache-Control", "no-store");
   try {
     await ensureImageSchema();
-    const result = await query(`
-      SELECT s.*,
-        EXISTS (
-          SELECT 1 FROM users u
-          WHERE u.id = s.owner_id
-            AND u.is_active = TRUE
-            AND u.account_type = 'agent'
-            AND u.agency_status = 'approved'
-        ) AS owner_is_approved_agent
-      FROM spaces s
-      WHERE s.status <> 'inactive'
-      ORDER BY s.created_at DESC
-    `);
+    const result = await query(`${PUBLIC_SPACE} ORDER BY s.created_at DESC`);
     return res.json({ ok: true, spaces: result.rows.map((row) => mapSpace(row)) });
   } catch (error) {
     console.error("List spaces error:", error);
@@ -600,19 +598,10 @@ async function list(req, res) {
 }
 
 async function getOne(req, res) {
+  res.set("Cache-Control", "no-store");
   try {
     await ensureImageSchema();
-    const result = await query(`
-      SELECT s.*,
-        EXISTS (
-          SELECT 1 FROM users u
-          WHERE u.id = s.owner_id
-            AND u.is_active = TRUE
-            AND u.account_type = 'agent'
-            AND u.agency_status = 'approved'
-        ) AS owner_is_approved_agent
-      FROM spaces s WHERE s.id=$1 LIMIT 1
-    `, [req.params.id]);
+    const result = await query(`${PUBLIC_SPACE} AND s.id=$1 LIMIT 1`, [req.params.id]);
     if (!result.rows[0]) return res.status(404).json({ ok: false, message: "آگهی پیدا نشد." });
     return res.json({ ok: true, space: mapSpace(result.rows[0]) });
   } catch (error) {
@@ -627,7 +616,9 @@ async function getContact(req, res) {
     await ensureImageSchema();
 
     const result = await query(
-      `SELECT id, phone, phone_visible, status FROM spaces WHERE id=$1 LIMIT 1`,
+      `SELECT s.id, s.phone, s.phone_visible, s.status
+       FROM spaces s JOIN users u ON u.id=s.owner_id AND u.is_active IS TRUE
+       WHERE s.id=$1 LIMIT 1`,
       [req.params.id]
     );
 

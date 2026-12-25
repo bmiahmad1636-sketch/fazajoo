@@ -12,6 +12,7 @@ import {
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import { getMySpaces, updateSpace } from "../services/spaceService";
 
+import { agencyRequestSummary } from "../utils/agencyRequestSummaryAG01.js";
 import { formatRialPrice } from "../utils/priceFormatter";
 
 import "./MyParkings.css";
@@ -553,6 +554,7 @@ function MyParkings() {
                     );
 
                   const demandArt = myListingDemandArt(parking);
+                  const request = parking.listingType === "wanted" ? agencyRequestSummary(parking) : null;
 
                   return (
                     <article
@@ -619,14 +621,14 @@ function MyParkings() {
                           </span>
                           <span className="my-parking-card__meta-dot" aria-hidden="true">·</span>
                           <span className="my-parking-card__area">
-                            {parking.area ? `${parking.area} متر` : "متراژ نامشخص"}
+                            {request ? (request.area || "متراژ نامشخص") : parking.area ? `${parking.area} متر` : "متراژ نامشخص"}
                           </span>
                         </div>
 
                         <div className="my-parking-card__price">
-                          <span>قیمت آگهی</span>
+                          <span>{request ? "بودجه درخواست" : "قیمت آگهی"}</span>
                           <strong>
-                            {formatRialPrice(parking.price, {
+                            {request ? request.budget : formatRialPrice(parking.price, {
                               priceType: parking.priceType || "monthly",
                               fallback: "توافقی",
                             })}
