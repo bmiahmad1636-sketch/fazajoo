@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import {
@@ -16,6 +16,7 @@ import ChatMessage from "../components/chat/ChatMessage";
 import TrustSafetyActions from "../components/TrustSafetyActions";
 import { unblockUser } from "../services/trustSafetyService";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
+import { canVisitListing, sameConversation, onPageReturn } from "../utils/communicationE2E04";
 import "./Chat.css";
 
 function Chat({ parkings = [] }) {
@@ -338,12 +339,33 @@ function Chat({ parkings = [] }) {
     }
   };
 
-  const ad = (!chat?.listingDeleted && parking) || (chat ? {
+  const checkVersion = useRef(0);
+  const reviewListing = useCallback(async (visit = false) => {
+    if (!requestedConversationId) return;
+    const version = ++checkVersion.current;
+    try {
+      const fresh = await getChat(requestedConversationId);
+      if (version !== checkVersion.current) return;
+      if (!sameConversation(fresh, requestedConversationId, parkingId)) throw Error();
+      setChat(fresh);
+      if (visit && canVisitListing(fresh)) navigate("/parking/" + fresh.parkingId);
+    } catch {
+      if (version === checkVersion.current) {
+        setChat(old => old && ({ ...old, listingUnavailable:true,
+          parkingTitle:"آگهی در دسترس نیست", parkingImageUrl:"", parkingCity:"" }));
+      }
+    }
+  }, [requestedConversationId, parkingId, navigate]);
+  useEffect(() => {
+    const stop = onPageReturn(() => reviewListing());
+    return () => { stop(); checkVersion.current++; };
+  },[reviewListing,userId]);
+  const ad = chat ? {
     id: chat.parkingId,
     title: chat.parkingTitle,
     city: chat.parkingCity,
     imageUrl: chat.parkingImageUrl,
-  } : null);
+  } : null;
 
   const chatModeLabel = chat?.chatType === "agency" ? "گفتگوی کاری" : "گفتگوی شخصی";
   const chatHomePath = user?.accountType === "agent" && user?.agencyStatus === "approved" ? "/agency/inbox" : "/inbox";
@@ -418,7 +440,9 @@ function Chat({ parkings = [] }) {
                   <span>📍 {ad?.city || "شهر ثبت نشده"}</span>
 
                 </div>
-                {chat?.listingDeleted ? <p className="cm03-deleted-listing">آگهی حذف شده است؛ سابقه گفتگو محفوظ است.</p> : <Link to={`/parking/${ad?.id || parkingId}`}>مشاهده آگهی ←</Link>}
+                {!chat?.listingDeleted && !canVisitListing(chat)
+                  ? <p className="cm03-deleted-listing">این آگهی فعلاً در دسترس نیست. سابقهٔ گفتگو محفوظ است.</p>
+                  : chat?.listingDeleted ? <p className="cm03-deleted-listing">آگهی حذف شده است؛ سابقه گفتگو محفوظ است.</p> : <Link to={`/parking/${ad?.id || parkingId}`} onClick={event => {event.preventDefault(); void reviewListing(true);}}>مشاهده آگهی ←</Link>}
               </div>
 
               <div className="chat-ad-card__notice">

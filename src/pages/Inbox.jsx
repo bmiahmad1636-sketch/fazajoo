@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getCurrentSessionUser, subscribeToAuth } from "../services/authService";
 import { getChats, subscribeInboxChanged, setChatArchive } from "../services/chatService";
 import InboxItem from "../components/chat/InboxItem";
+import { onPageReturn } from "../utils/communicationE2E04";
 import "./Inbox.css";
 
 function Inbox({ mode = "personal" }) {
@@ -25,7 +26,9 @@ function Inbox({ mode = "personal" }) {
     let active = true;
     let unsubscribeRealtime = () => {};
 
+    let version = 0;
     const load = async () => {
+      const current = ++version;
       if (!user) {
         if (active) {
           setChats([]);
@@ -49,25 +52,27 @@ function Inbox({ mode = "personal" }) {
           );
         });
 
-        if (active) {
+        if (active && current === version) {
           setChats(safeChats);
           setError("");
         }
       } catch (e) {
-        if (active) {
+        if (active && current === version) {
           setChats([]);
           setError(e.message || "دریافت گفتگوها انجام نشد.");
         }
       } finally {
-        if (active) setLoading(false);
+        if (active && current === version) setLoading(false);
       }
     };
 
     setLoading(true);
     load();
+    const stop = onPageReturn(load);
     if (user) unsubscribeRealtime = subscribeInboxChanged(load);
     return () => {
       active = false;
+      stop();
       unsubscribeRealtime();
     };
   }, [user, isAgencyMode, reload]);
@@ -303,6 +308,7 @@ function Inbox({ mode = "personal" }) {
                 />
                 <div className="cm03-inbox-action">
                   {chat.listingDeleted && <span>آگهی حذف شده</span>}
+                  {chat.listingUnavailable && <span>آگهی در دسترس نیست</span>}
                   {chat.archived || (!chat.unreadCount && !chat.legalHold && chat.legalMode === "active" && chat.moderationMode === "active") ? (
                     <button type="button" disabled={busyChat !== null} onClick={() => changeArchive(chat)}>{busyChat === chat.id ? "در حال ثبت…" : chat.archived ? "بازگردانی به صندوق" : "انتقال به آرشیو"}</button>
                   ) : null}

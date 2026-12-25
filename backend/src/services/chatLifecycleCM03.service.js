@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const migration = fs.readFileSync(path.join(__dirname,'../db/chat-lifecycle-cm03.sql'),'utf8');
 // Single migration transaction, including marker. Failure prevents serving requests.
-async function ensureChatLifecycle(pool = require('../db/pool').pool) {
+async function prepareChatLifecycle(pool = require('../db/pool').pool) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -29,6 +29,22 @@ async function ensureChatLifecycle(pool = require('../db/pool').pool) {
     await client.query('ROLLBACK').catch(()=>{});
     throw error;
   } finally { client.release(); }
+}
+async function ensureChatLifecycle(pool = require('../db/pool').pool) {
+  await prepareChatLifecycle(pool);
+    // A missing history migration must not silently permit unrecorded debits.
+    const history=await pool.query(`SELECT 1 WHERE
+      to_regclass('public.network_receipts_e2e04') IS NOT NULL AND
+      to_regclass('public.ended_collaborations_e2e04') IS NOT NULL AND
+      EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.chats'::regclass
+              AND attname='deleted_space_was_public' AND NOT attisdropped) AND
+      (SELECT count(*) FROM pg_trigger WHERE tgenabled IN ('O','A') AND
+        (tgrelid,tgname,tgfoid) IN (
+         ('public.agency_network_unlocks'::regclass,'record_network_receipt_e2e04','public.record_network_receipt_e2e04()'::regprocedure),
+         ('public.agency_collaborations_me04b2'::regclass,'end_collaboration_e2e04','public.end_collaboration_e2e04()'::regprocedure),
+         ('public.spaces'::regclass,'cm03_snapshot_deleted_space','public.snapshot_space_e2e04()'::regprocedure)
+      ))=3`);
+    if(history.rowCount!==1) throw new Error('E2E04 communication history migration required');
 }
 // Latest real message, including messages hidden from the viewer, defines activity.
 const ACTIVITY_JOIN = `LEFT JOIN LATERAL (
@@ -78,4 +94,4 @@ async function savePolicy(actor, body, pool=require('../db/pool').pool) {
     await client.query('COMMIT'); return updated;
   } catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;} finally{client.release();}
 }
-module.exports={ensureChatLifecycle,ACTIVITY_JOIN,ARCHIVE_JOIN,ARCHIVED_SQL,SET_ARCHIVE_SQL,validatePolicy,getPolicy,savePolicy,policyAudit};
+module.exports={prepareChatLifecycle,ensureChatLifecycle,ACTIVITY_JOIN,ARCHIVE_JOIN,ARCHIVED_SQL,SET_ARCHIVE_SQL,validatePolicy,getPolicy,savePolicy,policyAudit};

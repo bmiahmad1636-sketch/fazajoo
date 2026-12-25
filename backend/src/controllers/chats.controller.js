@@ -109,6 +109,7 @@ function mapChat(row, currentUserId) {
     id: row.id,
     parkingId: row.space_id || row.original_space_id,
     listingDeleted: !row.space_id,
+    listingUnavailable: Boolean(row.space_id && !row.visible_space_id),
     archived: Boolean(row.archived),
     parkingTitle: row.space_title || "آگهی فضاجو",
     parkingCity: row.space_city || "",
@@ -143,7 +144,10 @@ function mapChat(row, currentUserId) {
 const CHAT_SELECT = (withArchive = false) => `
   SELECT
     c.id, c.space_id, c.original_space_id, c.owner_id, c.requester_id, c.chat_type, c.intro_pending, c.legal_mode, c.legal_hold, c.moderation_mode, c.created_at, c.updated_at,
-    COALESCE(s.title,c.deleted_space_title) AS space_title, COALESCE(s.city,c.deleted_space_city) AS space_city, s.image_url AS space_image_url,
+    s.id AS visible_space_id,
+    CASE WHEN c.space_id IS NULL AND c.deleted_space_was_public THEN c.deleted_space_title ELSE s.title END AS space_title,
+    CASE WHEN c.space_id IS NULL AND c.deleted_space_was_public THEN c.deleted_space_city ELSE s.city END AS space_city,
+    s.image_url AS space_image_url,
     COALESCE(s.listing_type,c.deleted_space_listing_type) AS space_listing_type,
     ou.full_name AS owner_name,
     ru.full_name AS requester_name,
@@ -153,7 +157,8 @@ const CHAT_SELECT = (withArchive = false) => `
     COALESCE(uc.unread_count, 0) AS unread_count
     ${withArchive ? `, ${ARCHIVED_SQL} AS archived` : ""}
   FROM chats c
-  LEFT JOIN spaces s ON s.id = c.space_id
+  LEFT JOIN spaces s ON s.id = c.space_id AND s.status IN ('active','rented')
+    AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=s.owner_id AND owner.is_active IS TRUE)
   JOIN users ou ON ou.id = c.owner_id
   JOIN users ru ON ru.id = c.requester_id
   LEFT JOIN LATERAL (
@@ -191,6 +196,7 @@ async function getChatRow(chatId, userId) {
 }
 
 async function list(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
     await ensureChatSchema();
 
@@ -304,6 +310,7 @@ async function legalStatus(req, res) {
 }
 
 async function getOne(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
     const row = await getChatRow(req.params.id, req.user.id);
     if (!row) return res.status(404).json({ ok: false, message: "گفتگو پیدا نشد." });

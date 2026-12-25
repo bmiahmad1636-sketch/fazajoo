@@ -91,14 +91,14 @@ function mapNotification(row) {
   return {
     id: row.id,
     smartSearchId: row.smart_search_id,
-    spaceId: row.space_id,
+    spaceId: row.visible_id ?? null,
     matchScore: Number(row.match_score || 0),
     reasons: Array.isArray(row.reasons) ? row.reasons : [],
     isRead: Boolean(row.is_read),
     createdAt: row.created_at,
-    space: row.space_id
+    space: row.visible_id
       ? {
-          id: row.space_id,
+          id: row.visible_id,
           title: row.space_title,
           city: row.space_city,
           category: row.space_category,
@@ -363,19 +363,20 @@ async function remove(req, res) {
 }
 
 async function notifications(req, res) {
+  res.set("Cache-Control", "private, no-store");
   try {
     await ensureSmartSearchSchema();
     await ensurePolicy();
     await reconcileSmartSearchNotificationsForUser(req.user.id);
     const result = await query(
-      `SELECT n.*,
+      `SELECT n.*,s.id AS visible_id,
               s.title AS space_title,
               s.city AS space_city,
               s.category AS space_category,
               s.price AS space_price,
               s.image_url AS space_image_url
        FROM (${smartInbox}) n
-       LEFT JOIN spaces s ON s.id=n.space_id
+       LEFT JOIN spaces s ON s.id=n.space_id AND s.status='active'
        AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=s.owner_id AND owner.is_active IS TRUE)
        ORDER BY n.created_at DESC, n.id DESC
        LIMIT 50`,

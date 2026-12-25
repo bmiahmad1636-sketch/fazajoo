@@ -35,11 +35,39 @@ async function checkPairSafety(query, request, offer, getBlockStatus) {
 function view(row, actorId) {
   const incoming = row.proposer_id !== actorId;
   const status = row.status === 'pending' && row.expired === true ? 'expired' : row.status;
-  return {id:row.id, requestId:row.request_space_id, offerId:row.offer_space_id, incoming, status, chatId:status==='accepted'?row.chat_id:null, createdAt:row.created_at, requestTitle:row.request_title, offerTitle:row.offer_title, city:row.city, category:row.category};
+  const available = status !== 'ended' && row.available === true;
+  return {
+    id:row.id, requestId:row.request_space_id, offerId:row.offer_space_id, incoming, status,
+    chatId:status==='accepted' ? row.chat_id : null, createdAt:row.created_at,
+    decidedAt:row.decided_at, endedAt:row.ended_at, available,
+    requestTitle:available ? row.request_title : null, offerTitle:available ? row.offer_title : null,
+    city:available ? row.city : null, category:available ? row.category : null
+  };
 }
 async function list(query, actorId) {
   await assertActor(query,actorId);
-  const {rows} = await query(`SELECT p.*,r.title AS request_title,o.title AS offer_title,r.city,r.category,(p.created_at < now()-interval '14 days') AS expired FROM agency_collaborations_me04b2 p JOIN spaces r ON r.id=p.request_space_id JOIN spaces o ON o.id=p.offer_space_id WHERE p.request_owner_id=$1 OR p.offer_owner_id=$1 ORDER BY p.created_at DESC,p.id DESC`,[actorId]);
+  // Read live and ended decisions in one snapshot, scoped to the same participants.
+  // Never use the archive for contact admission or a new message.
+  const {rows} = await query(`
+    SELECT p.*,r.title AS request_title,o.title AS offer_title,r.city,r.category,
+      (p.created_at < now()-interval '14 days') AS expired,
+      (r.id IS NOT NULL AND o.id IS NOT NULL) AS available
+    FROM (
+      SELECT id,request_space_id,offer_space_id,proposer_id,status,chat_id,
+        created_at,decided_at,NULL::timestamptz AS ended_at
+      FROM agency_collaborations_me04b2 WHERE request_owner_id=$1 OR offer_owner_id=$1
+      UNION ALL
+      SELECT id,request_space_id,offer_space_id,proposer_id,'ended',NULL::uuid,
+        created_at,decided_at,ended_at
+      FROM ended_collaborations_e2e04 WHERE request_owner_id=$1 OR offer_owner_id=$1
+    ) p
+    LEFT JOIN spaces r ON p.ended_at IS NULL AND r.id=p.request_space_id AND r.status='active'
+      AND r.agency_network_consent IS TRUE AND r.legal_hold IS FALSE
+      AND EXISTS (SELECT 1 FROM users ur WHERE ur.id=r.owner_id AND ur.is_active IS TRUE AND ur.account_type='agent' AND ur.agency_status='approved')
+    LEFT JOIN spaces o ON p.ended_at IS NULL AND o.id=p.offer_space_id AND o.status='active'
+      AND o.agency_network_consent IS TRUE AND o.legal_hold IS FALSE
+      AND EXISTS (SELECT 1 FROM users uo WHERE uo.id=o.owner_id AND uo.is_active IS TRUE AND uo.account_type='agent' AND uo.agency_status='approved')
+    ORDER BY p.created_at DESC,p.id DESC`,[actorId]);
   return rows.map(row=>view(row,actorId));
 }
 async function propose(query,actorId,requestId,offerId,getBlockStatus) {

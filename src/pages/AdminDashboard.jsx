@@ -964,7 +964,11 @@ function AdminDashboard() {
                                 {" • "}
                                 شارژی: {credit ? credit.paidRemaining.toLocaleString("fa-IR") : "—"}
                                 {" • "}
-                                دریافت‌شده: {credit ? credit.unlockCount.toLocaleString("fa-IR") : "—"}
+                                کل مصرف ثبت‌شده {credit ? credit.unlockCount.toLocaleString("fa-IR") : "—"}
+                                {" • "}
+                                از این تعداد شارژی {credit?.paidUnlockCount?.toLocaleString("fa-IR") ?? "—"}
+                                {" • "}
+                                دارای هر دو آگهی {credit?.linkedUnlockCount?.toLocaleString("fa-IR") ?? "—"}
                               </small>
                             </div>
 

@@ -578,7 +578,13 @@ function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
           <section id="fazajoo-smart-results" className="find-for-me__results">
             <div className="find-for-me__consent" aria-live="polite">
               <strong>{lastSubmissionKind === "restore" ? "آخرین جستجو" : "جستجو"} · {submittedText}</strong>
-              {!ready ? <span>نوع فضا، شهر و شرایط را روشن‌تر بنویسید.</span>
+              {!ready ? <span>
+                {filters?.category !== "other" && "نوع فضا، شهر و شرایط را روشن‌تر بنویسید. "}
+                {!filters?.category || filters.category === "other" ? <>
+                  پیگیری خودکار «سایر فضاها» فعلاً فعال نیست.{" "}
+                  <Link to="/parking?category=other">مشاهدهٔ سایر فضاها</Link>
+                </> : null}
+              </span>
                 : pending ? <span>در حال بررسی آگهی‌ها…</span>
                 : current?.error ? <span>دریافت نتیجه انجام نشد. دوباره جستجو کنید.</span>
                 : !user ? <Link to="/login">برای «خبرم کن» وارد حساب شوید</Link>

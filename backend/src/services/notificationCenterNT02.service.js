@@ -19,7 +19,7 @@ const records = `WITH p AS (SELECT * FROM notification_policy_nt03 WHERE id=1), 
   SELECT n.id, 'smart'::text, 'smart'::text, NULL::text, n.created_at, NOT n.is_read,
     ${s.archived}, ${s.expires}, ${s.expired},
     CASE WHEN s.status='active' THEN s.id ELSE NULL END, s.title::text, n.match_score::integer
-  FROM (${smartInbox}) n CROSS JOIN p LEFT JOIN spaces s ON s.id=n.space_id
+  FROM (${smartInbox}) n CROSS JOIN p LEFT JOIN spaces s ON s.id=n.space_id AND s.status='active'
        AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=s.owner_id AND owner.is_active IS TRUE)
 ), visible AS (SELECT * FROM records WHERE NOT expired)`;
 const tally=`SELECT COUNT(*) FILTER (WHERE NOT archived)::int AS all, COUNT(*) FILTER (WHERE unread)::int AS unread,

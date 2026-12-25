@@ -70,6 +70,7 @@ function centerError(res,e) {
   return res.status(e.status || 500).json({ok:false,message:e.status ? e.message : "ارتباط با مرکز اعلان‌ها انجام نشد."});
 }
 router.get("/notice-center", async (req,res) => {
+  res.set("Cache-Control", "private, no-store");
   try { return res.json({ok:true,...await centerNT02.list(req.user.id,req.query.filter || "all",Number(req.query.page || 1),req.query.summary === "1")}); }
   catch(e) { return centerError(res,e); }
 });

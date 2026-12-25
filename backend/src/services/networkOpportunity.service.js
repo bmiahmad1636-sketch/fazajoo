@@ -301,13 +301,18 @@ async function getApprovedAgentNetworkCredits() {
       u.id AS user_id,
       COALESCE(c.free_remaining, 10) AS free_remaining,
       COALESCE(c.paid_remaining, 0) AS paid_remaining,
-      COALESCE(x.unlock_count, 0) AS unlock_count
+      COALESCE(x.unlock_count, 0) AS unlock_count,
+      COALESCE(x.paid_count, 0) AS paid_count,
+      COALESCE(x.live_count, 0) AS live_count
     FROM users u
     LEFT JOIN agency_network_credits c ON c.user_id = u.id
     LEFT JOIN (
-      SELECT agent_user_id, COUNT(*)::int AS unlock_count
-      FROM agency_network_unlocks
-      GROUP BY agent_user_id
+      SELECT h.agent_user_id, COUNT(*)::int AS unlock_count,
+        (COUNT(*) FILTER (WHERE h.credit_source='paid'))::int AS paid_count,
+        COUNT(l.id)::int AS live_count
+      FROM network_receipts_e2e04 h
+      LEFT JOIN agency_network_unlocks l ON l.id=h.id
+      GROUP BY h.agent_user_id
     ) x ON x.agent_user_id = u.id
     WHERE u.account_type='agent'
       AND u.agency_status='approved'
@@ -321,6 +326,8 @@ async function getApprovedAgentNetworkCredits() {
     paidRemaining: Number(row.paid_remaining || 0),
     totalRemaining: Number(row.free_remaining || 0) + Number(row.paid_remaining || 0),
     unlockCount: Number(row.unlock_count || 0),
+    paidUnlockCount: Number(row.paid_count || 0),
+    linkedUnlockCount: Number(row.live_count || 0),
   }));
 }
 

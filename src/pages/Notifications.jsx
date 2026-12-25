@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { currentSmartItem, onPageReturn } from "../utils/communicationE2E04";
+import { Link, useNavigate } from "react-router-dom";
 import {
   markSmartNotificationRead,
 } from "../services/smartSearchService";
@@ -59,6 +60,8 @@ function mapItem(row) {
     unavailable:smart && !row.space_id, legacy:listing && !row.space_id };
 }
 function Notifications() {
+  const navigate = useNavigate();
+  const opening = useRef(0);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
   const [data,setData]=useState(null);
@@ -71,6 +74,8 @@ function Notifications() {
   const detailRef=useRef(null);
   useEffect(()=>{if(expanded){detailRef.current?.focus();detailRef.current?.scrollIntoView({block:"nearest"});}},[expanded]);
   const load=useCallback(()=>setRevision(n=>n+1),[]);
+  useEffect(()=>onPageReturn(load),[load]);
+  useEffect(()=>()=>{opening.current++;},[filter,page]);
   useEffect(()=>{
     let alive=true;
     setLoading(true);setError("");setLoadFailed(false);
@@ -78,6 +83,11 @@ function Notifications() {
       if (!alive) return;
       if (page>1 && !result.items.length) {setPage(page-1);return;}
       setData(result);
+      setExpanded(previous => {
+        if (!previous) return null;
+        const fresh = result.items.find(n => n.kind === previous.type && n.id === previous.rawId);
+        return fresh ? mapItem(fresh) : null;
+      });
     }).catch(e=>{if(alive){setLoadFailed(true);setError(e?.message || "دریافت اعلان‌ها انجام نشد.");}})
       .finally(()=>{if(alive)setLoading(false);});
     return ()=>{alive=false;};
@@ -101,6 +111,29 @@ function Notifications() {
       if(item.type==="moderation") await markModerationNoticeRead(item.rawId);
       else await markSmartNotificationRead(item.rawId);
     });
+  }
+  async function visitResult(event,item) {
+    event.preventDefault();
+    if (pending || loading || loadFailed) return;
+    const generation = ++opening.current;
+    setPending(true);
+    try {
+      const fresh = await getNoticeCenter(filter,page);
+      if (opening.current !== generation) return;
+      if (!currentSmartItem(fresh,item.rawId,item.href)) {
+        setData(fresh);
+        setError("این نتیجه دیگر در این فهرست نیست. پیگیری‌های خود را بررسی کنید.");
+        setExpanded(null);
+        return;
+      }
+      if (item.unread) await markSmartNotificationRead(item.rawId);
+      if (opening.current === generation) navigate(item.href);
+    } catch {
+      if (opening.current === generation) {
+        setLoadFailed(true);
+        setError("بررسی نتیجه انجام نشد. دوباره تلاش کنید.");
+      }
+    } finally { if (opening.current === generation) setPending(false); }
   }
   function openDetails(item) {
     setExpanded(expanded?.id===item.id ? null : item);
@@ -142,12 +175,12 @@ function Notifications() {
           </header>
           {data?.policy && <p className="nt02-policy">اعلان‌های خوانده‌شده پس از {formatCount(data.policy.smart)} روز (خبرم کن) یا {formatCount(data.policy.moderation)} روز (اعتماد و ایمنی) از تاریخ ایجاد، به آرشیو می‌روند. مدت نمایش در آرشیو: {formatCount(data.policy.smartRetention)} روز (خبرم کن) و {formatCount(data.policy.moderationRetention)} روز (اعتماد و ایمنی). اعلان‌های خوانده‌نشده منقضی نمی‌شوند. اعلان‌های بازگردانی‌شده تا آرشیو مجدد در صندوق می‌مانند. پس از انقضا فقط نمایش متوقف می‌شود.</p>}
           {error && <div className="fazajoo-notifications__error" role="alert">{error}{loadFailed && <button type="button" onClick={load} disabled={loading || pending}>تلاش دوباره</button>}</div>}
-          {expanded && <section className="nt02-detail" ref={detailRef} tabIndex={-1} aria-label="جزئیات اعلان">
+          {expanded && !loading && !loadFailed && <section className="nt02-detail" ref={detailRef} tabIndex={-1} aria-label="جزئیات اعلان">
             <div className="nt02-detail-head"><h3>{expanded.title}</h3><button type="button" onClick={()=>setExpanded(null)} aria-label="بستن جزئیات">×</button></div>
             <p>{expanded.text}</p><small>{formatDate(expanded.createdAt)}</small>
             {expanded.legacy && <p>شناسه آگهی در این پیام قدیمی ثبت نشده یا آگهی دیگر در دسترس نیست؛ از فهرست آگهی‌های خود بررسی کنید.</p>}
             {expanded.unavailable && <p>این نتیجه اکنون قابل نمایش نیست؛ پیگیری‌های خود را بررسی کنید.</p>}
-            {expanded.href && <Link to={expanded.href}>{expanded.linkLabel}<NoticeIcon name="arrow" /></Link>}
+            {expanded.href && <Link to={expanded.href} onClick={expanded.type==="smart" && !expanded.unavailable ? event=>visitResult(event,expanded) : undefined}>{expanded.linkLabel}<NoticeIcon name="arrow" /></Link>}
           </section>}
           {loading ? (
             <div className="fz-notice-center__skeleton" role="status"><span className="fz-notice-center__sr">در حال دریافت اعلان‌ها</span>{[0, 1, 2, 3].map((n) => <div key={n} aria-hidden="true"><i /><span><b /><b /></span></div>)}</div>
@@ -164,7 +197,7 @@ function Notifications() {
                     <small>{formatDate(item.createdAt)}{item.archived && item.expiresAt ? ` · نمایش تا ${formatDate(item.expiresAt)}` : ""}</small>
                   </div>
                   <div className="fazajoo-notification__actions">
-                    {item.type==="smart" && !item.unavailable ? <Link to={item.href} onClick={event=>{if(pending || loading || loadFailed){event.preventDefault();return;}void markOneRead(item);}}>{item.linkLabel}<NoticeIcon name="arrow" /></Link> : <button type="button" disabled={pending || loading || loadFailed} aria-expanded={expanded?.id===item.id} onClick={()=>openDetails(item)}>{item.type==="smart" ? "جزئیات نتیجه" : "مشاهده اعلان"}<NoticeIcon name="arrow" /></button>}
+                    {item.type==="smart" && !item.unavailable ? <Link to={item.href} onClick={event=>visitResult(event,item)}>{item.linkLabel}<NoticeIcon name="arrow" /></Link> : <button type="button" disabled={pending || loading || loadFailed} aria-expanded={expanded?.id===item.id} onClick={()=>openDetails(item)}>{item.type==="smart" ? "جزئیات نتیجه" : "مشاهده اعلان"}<NoticeIcon name="arrow" /></button>}
                     {item.unread ? <button type="button" disabled={pending || loading} onClick={()=>markOneRead(item)}><NoticeIcon name="check" /> خوانده شد</button> : <button type="button" disabled={pending || loading} onClick={()=>archive(item)}>{item.archived ? "بازگردانی" : "آرشیو"}<NoticeIcon name="archive" /></button>}
                   </div>
                 </article>
