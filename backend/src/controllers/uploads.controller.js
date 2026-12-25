@@ -1,3 +1,4 @@
+const listingImages = require("../services/listingImagesE2E03.cjs");
 const fs = require("fs");
 const { query } = require("../db/pool");
 const storage = require("../services/storage.service");
@@ -107,6 +108,7 @@ async function uploadAdImage(request, response) {
     const realMimeType = validateImage(request.file);
 
     const result = await storage.uploadAdImage({
+      onKey: listingImages.register,
       buffer: request.file.buffer,
       mimeType: realMimeType,
       originalName: request.file.originalname,
@@ -134,6 +136,10 @@ async function uploadAdImage(request, response) {
 
 async function getAdImage(request, response) {
   try {
+    response.set("Cache-Control", "private, no-store");
+    if (!await listingImages.mayRead(request.params.userId, request.params.filename, request.user)) {
+      return response.status(404).end();
+    }
     const result = await storage.getAdImage({
       userId: request.params.userId,
       filename: request.params.filename,
@@ -150,12 +156,6 @@ async function getAdImage(request, response) {
     response.setHeader(
       "Cross-Origin-Resource-Policy",
       "cross-origin"
-    );
-
-    response.setHeader(
-      "Cache-Control",
-      result.CacheControl ||
-        "public, max-age=31536000, immutable"
     );
 
     if (result.ContentLength != null) {
@@ -206,16 +206,14 @@ async function deleteAdImage(request, response) {
       });
     }
 
-    const result = await storage.deleteAdImage({
-      url,
-      userId: request.user.id,
-    });
+    const result = await listingImages.discardDraft(url, request.user.id);
 
     return response.json({
       ok: true,
       ...result,
     });
   } catch (error) {
+    if (error.statusCode === 409) return response.status(409).json({ok:false,message:error.message});
     console.error(
       "Delete ad image error:",
       error

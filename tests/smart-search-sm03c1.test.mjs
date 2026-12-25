@@ -22,6 +22,7 @@ const blocked=()=>{throw new Error('test attempted side effect')};
 const module={exports:{}};
 vm.runInNewContext(readFileSync(controllerURL,'utf8')+'\nmodule.exports.__test = {clean,mapSpace};',{module,require(name){
  if(name==='crypto')return require('node:crypto');
+ if(name==='../services/listingImagesE2E03.cjs')return {write:blocked};
  if(name==='../db/pool')return {query:blocked};
  if(name==='../services/smartSearch.service')return {createNotificationsForNewOffer:blocked};
  if(name==='../services/securityMonitoring.service')return {recordContactReveal:blocked};

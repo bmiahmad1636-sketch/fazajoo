@@ -7,6 +7,7 @@ const { validSession } = require("./services/session.service");
 const { query } = require("./db/pool");
 
 const server = http.createServer(app);
+require("./services/listingImagesE2E03.cjs").schedule();
 
 
 const CHAT_JOIN_WINDOW_MS =

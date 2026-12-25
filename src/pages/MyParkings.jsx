@@ -1,3 +1,4 @@
+import OwnerImage from "../components/OwnerImageE2E03";
 import { showInSiteAlert } from "../utils/inSiteDialog";
 import {
   useEffect,
@@ -115,18 +116,18 @@ function MyParkings() {
     };
 
   const getStatusInfo = (
-    status
+    status, wanted
   ) => {
     switch (status) {
       case "rented":
         return {
           label:
-            "اجاره داده شد",
+            wanted ? "فضا پیدا شد" : "اجاره داده شد",
           badge:
             "my-parkings-status my-parkings-status--rented",
           icon: "✓",
           short:
-            "این فضا اجاره رفته",
+            wanted ? "فضای مورد نظر پیدا شد" : "این فضا اجاره رفته",
         };
 
       case "inactive":
@@ -379,7 +380,7 @@ function MyParkings() {
 
               <div>
                 <span>
-                  اجاره داده شد
+                  پایان‌یافته
                 </span>
 
                 <strong>
@@ -439,7 +440,7 @@ function MyParkings() {
                     ? "آگهی‌های فعال"
                     : statusFilter ===
                         "rented"
-                      ? "آگهی‌های اجاره داده شده"
+                      ? "آگهی‌های پایان‌یافته"
                       : "آگهی‌های غیرفعال"}
               </h2>
             </div>
@@ -548,9 +549,10 @@ function MyParkings() {
                     parking.status ||
                     "active";
 
+                  const wanted = parking.listingType === "wanted";
                   const statusInfo =
                     getStatusInfo(
-                      status
+                      status, wanted
                     );
 
                   const demandArt = myListingDemandArt(parking);
@@ -568,6 +570,8 @@ function MyParkings() {
                           <div className={`my-parking-card__demand-art${parking.category === "warehouse" ? " my-parking-card__demand-art--industrial" : ""}`}>
                             <img src={demandArt} alt="تصویرسازی نمادین فضای مورد تقاضا، نه عکس واقعی ملک" loading="lazy" />
                           </div>
+                        ) : parking.imageUrl && status === "inactive" ? (
+                          <OwnerImage src={parking.imageUrl} alt={parking.title || "تصویر آگهی"} />
                         ) : parking.imageUrl ? (
                           <img
                             src={
@@ -636,12 +640,12 @@ function MyParkings() {
                         </div>
 
                         <div className="my-parking-card__actions">
-                          <Link
+                          {status !== "inactive" && <Link
                             to={`/parking/${parking.id}`}
                             className="my-parking-card__action my-parking-card__action--secondary"
                           >
                             مشاهده آگهی
-                          </Link>
+                          </Link>}
                           <details className="my-parking-card__management">
                             <summary aria-label={`مدیریت آگهی ${parking.title || "بدون عنوان"}`}>
                               مدیریت آگهی
@@ -662,7 +666,7 @@ function MyParkings() {
                                     }
                                   >
                                     <option value="active">فعال</option>
-                                    <option value="rented">اجاره داده شد</option>
+                                    <option value="rented">{wanted ? "فضا پیدا شد" : "اجاره داده شد"}</option>
                                     <option value="inactive">غیرفعال</option>
                                   </select>
                                   <span aria-hidden="true">▾</span>

@@ -50,6 +50,9 @@ const agencyDocumentUpload = multer({
   },
 });
 
+// A separate authenticated URL keeps private previews out of public image tags.
+router.get("/ad-image-preview/:userId/:filename", requireAuth, controller.getAdImage);
+
 // Public ad image delivery. Only files inside the dedicated ad-images folder
 // can be fetched through this route. Agency documents are never exposed here.
 router.get(

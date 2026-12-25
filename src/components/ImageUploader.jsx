@@ -1,5 +1,6 @@
+import OwnerImage from "../components/OwnerImageE2E03";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { deleteAdImage, uploadAdImage } from "../services/uploadService";
+import { uploadAdImage } from "../services/uploadService";
 import "./ImageUploader.css";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -330,34 +331,11 @@ function ImageUploader({
     }
   };
 
-  const removeImage = async (url) => {
+  // This form is a draft. The server reconciles files only after a successful save.
+  const removeImage = (url) => {
     if (!url || uploading) return;
-
-    setUploading(true);
     setError("");
-
-    try {
-      await deleteAdImage(url).catch(
-        () => undefined
-      );
-
-      emit(
-        images.filter(
-          (item) => item !== url
-        )
-      );
-    } catch (removeError) {
-      console.error(
-        "REMOVE ERROR:",
-        removeError
-      );
-
-      setError(
-        "حذف عکس انجام نشد. دوباره تلاش کنید."
-      );
-    } finally {
-      setUploading(false);
-    }
+    emit(images.filter(item => item !== url));
   };
 
   const makeMain = (url) => {
@@ -431,7 +409,7 @@ function ImageUploader({
                   : "multi-image-uploader__item"
               }
             >
-              <img
+              <OwnerImage
                 src={url}
                 alt={`عکس ${
                   index + 1

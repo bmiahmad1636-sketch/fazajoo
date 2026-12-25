@@ -1,3 +1,4 @@
+const images = require("../services/listingImagesE2E03.cjs");
 const crypto = require("crypto");
 const { query } = require("../db/pool");
 const { createNotificationsForNewOffer } = require("../services/smartSearch.service");
@@ -725,7 +726,7 @@ async function create(req, res) {
     if (space.video && !isVideoOwnedByUser(space.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });
     const id = crypto.randomUUID();
-    const result = await query(
+    const result = await images.write(req.user.id, null, {image_url:space.imageUrl, image_urls:space.imageUrls, media_items:space.mediaItems},
       `INSERT INTO spaces (id,listing_type,category,custom_category,category_label,status,title,city,area,price,price_type,phone,image_url,image_urls,residential_details,villa_details,garden_details,description,agency_network_consent,location_lat,location_lng,media_items,owner_id,shop_details,space_attributes,phone_visible)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,$18,$19,$20,$21,$22::jsonb,$23,$24::jsonb,$25::jsonb,$26)
        RETURNING ${FIELDS}`,
@@ -735,6 +736,7 @@ async function create(req, res) {
     createNotificationsForNewOffer(createdSpace, req.user.id);
     return res.status(201).json({ ok: true, message: "آگهی با موفقیت ثبت شد.", space: createdSpace });
   } catch (error) {
+    if (error.statusCode === 409) return res.status(409).json({ok:false, message:error.message});
     console.error("Create space error:", error);
     return res.status(500).json({ ok: false, message: "ثبت آگهی انجام نشد." });
   }
@@ -743,7 +745,7 @@ async function create(req, res) {
 async function update(req, res) {
   try {
     await ensureImageSchema();
-    const existing = await query(`SELECT ${FIELDS} FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
+    const existing = await query(`SELECT ${FIELDS}, xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
     if (!existing.rows[0]) return res.status(404).json({ ok: false, message: "آگهی پیدا نشد." });
     if (existing.rows[0].owner_id !== req.user.id && req.user.system_role !== "admin") {
       return res.status(403).json({ ok: false, message: "اجازه ویرایش این آگهی را ندارید." });
@@ -766,7 +768,7 @@ async function update(req, res) {
     const error = validate(merged);
     if (merged.video && req.user.system_role !== "admin" && !isVideoOwnedByUser(merged.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });
-    const result = await query(
+    const result = await images.write(existing.rows[0].owner_id, existing.rows[0], {image_url:merged.imageUrl, image_urls:merged.imageUrls, media_items:merged.mediaItems},
       `UPDATE spaces SET listing_type=$2,category=$3,custom_category=$4,category_label=$5,status=$6,title=$7,city=$8,area=$9,price=$10,price_type=$11,phone=$12,image_url=$13,image_urls=$14::jsonb,residential_details=$15::jsonb,villa_details=$16::jsonb,garden_details=$17::jsonb,description=$18,agency_network_consent=$19,location_lat=$20,location_lng=$21,media_items=$22::jsonb,shop_details=$23::jsonb,space_attributes=$24::jsonb,phone_visible=COALESCE($25::boolean,phone_visible),updated_at=NOW()
        WHERE id=$1 RETURNING ${FIELDS}`,
       [req.params.id, merged.listingType, merged.category, merged.customCategory, merged.categoryLabel, merged.status, merged.title, merged.city, merged.area, merged.price, merged.priceType, merged.phone, merged.imageUrl, JSON.stringify(merged.imageUrls), JSON.stringify(merged.residentialDetails), JSON.stringify(merged.villaDetails), JSON.stringify(merged.gardenDetails), merged.description, merged.agencyNetworkConsent, merged.locationLat, merged.locationLng, JSON.stringify(merged.mediaItems), JSON.stringify(merged.shopDetails), JSON.stringify(merged.spaceAttributes), req.body?.phoneVisible ?? null]
@@ -775,14 +777,10 @@ async function update(req, res) {
       storage.deleteAdVideo({ url: existingVideo.url, userId: existing.rows[0].owner_id }).catch((cleanupError) => {
         console.error("Old ad video cleanup error:", cleanupError);
       });
-      if (existingVideo.posterUrl) {
-        storage.deleteAdImage({ url: existingVideo.posterUrl, userId: existing.rows[0].owner_id }).catch((cleanupError) => {
-          console.error("Old ad video poster cleanup error:", cleanupError);
-        });
-      }
     }
     return res.json({ ok: true, message: "آگهی ویرایش شد.", space: mapSpace(result.rows[0], { includePhone: true, includeExactLocation: true, includeModeratedMedia: true }) });
   } catch (error) {
+    if (error.statusCode === 409) return res.status(409).json({ok:false, message:error.message});
     console.error("Update space error:", error);
     return res.status(500).json({ ok: false, message: "ویرایش آگهی انجام نشد." });
   }
@@ -791,14 +789,19 @@ async function update(req, res) {
 async function remove(req, res) {
   try {
     await ensureImageSchema();
-    const existing = await query(`SELECT owner_id,legal_hold FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
+    const existing = await query(`SELECT id,owner_id,legal_hold,image_url,image_urls,media_items,xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
     if (existing.rows[0]?.legal_hold && req.user.system_role !== "admin") {
       return res.status(423).json({ ok: false, message: "این آگهی تحت حفاظت حقوقی است و قابل حذف نیست." });
     }
-    const result = await query(`DELETE FROM spaces WHERE id=$1 AND (owner_id=$2 OR $3='admin') RETURNING id`, [req.params.id, req.user.id, req.user.system_role]);
+    const row = existing.rows[0];
+    if (!row || (row.owner_id !== req.user.id && req.user.system_role !== "admin")) {
+      return res.status(404).json({ ok:false, message:"آگهی پیدا نشد یا اجازه حذف ندارید." });
+    }
+    const result = await images.write(row.owner_id, row, null, `DELETE FROM spaces WHERE id=$1 AND (owner_id=$2 OR $3='admin') RETURNING id`, [req.params.id, req.user.id, req.user.system_role]);
     if (!result.rowCount) return res.status(404).json({ ok: false, message: "آگهی پیدا نشد یا اجازه حذف ندارید." });
     return res.json({ ok: true, message: "آگهی حذف شد." });
   } catch (error) {
+    if (error.statusCode === 409) return res.status(409).json({ok:false, message:error.message});
     console.error("Remove space error:", error);
     return res.status(500).json({ ok: false, message: "حذف آگهی انجام نشد." });
   }

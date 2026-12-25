@@ -22,11 +22,11 @@ test("MP07 exposes busy and status without fake data or a fake empty state",()=>
 test("MP07 preserves real data loading, filtering and status changes byte-for-byte",()=>{
  const start=jsx.indexOf("  useEffect(() => {");
  const end=jsx.indexOf("  if (!user && !loading)",start);
- assert.equal(hash(jsx.slice(start,end)), "fb643b6f1f13fad392ae00ed17b4a40a9f539d213b25845055f9e2d9071409e6");
+ assert.equal(hash(jsx.slice(start,end)), "51af6543dfcf5b6d347a4754e6e575f9702805618d3ef87c3bd02ab9df9cb08b");
 });
-test("MP07 preserves the E2E01 card layout including request area and budget",()=>{
+test("MP07 preserves the E2E03 card layout including request area and budget",()=>{
  const start=jsx.indexOf("          ) : filteredParkings.length");
- assert.equal(hash(jsx.slice(start)), "7f0969b4a050dde1aa32f0976b7d21b6b5080da00a60746c76b28e3a1db14ce2");
+ assert.equal(hash(jsx.slice(start)), "64947de77a24ef57164cb21ea1cfbd8f3d294c06c7339d1d188eacc64884a1f3");
 });
 test("MP07 reuses approved responsive card sizes and respects reduced motion",()=>{
  assert.match(jsx,/import "\.\/MyParkingsDemandArtED14\.css";\s*import "\.\/MyParkingsLoadingMP07\.css";/);

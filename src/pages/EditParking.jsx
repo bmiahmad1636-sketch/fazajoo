@@ -1,3 +1,4 @@
+import OwnerImage from "../components/OwnerImageE2E03";
 import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
@@ -297,7 +298,7 @@ function EditParking() {
 
   useLayoutEffect(() => {
     if (!savedForm || savedForm.id !== id || savedForm.form !== form) return;
-    const timer = window.setTimeout(() => navigate(`/parking/${id}`), 1800);
+    const timer = window.setTimeout(() => navigate(savedForm.inactive ? "/my-parkings" : `/parking/${id}`), 1800);
     return () => window.clearTimeout(timer);
   }, [savedForm, form, navigate, id]);
 
@@ -536,7 +537,7 @@ function EditParking() {
       }
     }
 
-    navigate(`/parking/${id}`);
+    navigate(parking?.status === "inactive" ? "/my-parkings" : `/parking/${id}`);
   };
 
   const saveEdit = async (event) => {
@@ -632,7 +633,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
     };
 
     try {
-      await updateSpace(id, updatedData);
+      const updated = await updateSpace(id, updatedData);
       if (saving.current !== attempt) return;
 
       const nextInitialForm = {
@@ -650,7 +651,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
       setInitialForm(nextInitialForm);
       setShowSuccess(true);
 
-      setSavedForm({id, form: nextInitialForm});
+      setSavedForm({id, form: nextInitialForm, inactive: (updated?.status ?? parking?.status) === "inactive"});
     } catch (error) {
       if (saving.current !== attempt) return;
       console.error(
@@ -785,7 +786,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
                 </strong>
 
                 <p>
-                  {isWanted ? "در حال انتقال به صفحه درخواست..." : "در حال انتقال به صفحه آگهی..."}
+                  {savedForm?.inactive ? "در حال بازگشت به آگهی‌های من..." : isWanted ? "در حال انتقال به صفحه درخواست..." : "در حال انتقال به صفحه آگهی..."}
                 </p>
               </div>
             </div>
@@ -1472,7 +1473,7 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
                       <p>{parking?.category === "parking" ? parkingUsageLabel(form.parkingRequestUsage, form.parkingOtherUsage) : (form.title.trim() || `درخواست ${spaceCategoryLabel}`)}</p>
                     </div>
                   ) : form.imageUrl ? (
-                    <img
+                    <OwnerImage
                       src={form.imageUrl}
                       alt={
                         form.title ||

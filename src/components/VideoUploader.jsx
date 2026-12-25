@@ -1,3 +1,4 @@
+import { useOwnerImage } from "./OwnerImageE2E03";
 import { useEffect, useRef, useState } from "react";
 import { deleteAdImage, deleteAdVideo, uploadAdImage, uploadAdVideo } from "../services/uploadService";
 import { videoTransferPercent, videoUploadStageLabel, videoUploadPhaseLabel, elapsedSecondsSince, formatUploadElapsedTime } from "../utils/videoUploadProgress";
@@ -204,13 +205,14 @@ export default function VideoUploader({ video = null, onChange, disabled = false
   }
 
   const transferActive = ["browser", "storage-wait", "storage"].includes(uploadStage);
+  const ownerPoster = useOwnerImage(video?.posterUrl);
   const waitingForConfirmation = ["confirming", "saved", "preview", "poster"].includes(uploadStage);
 
   return (
     <div className="fazajoo-video-uploader">
       {video?.url ? (
         <div className="fazajoo-video-uploader__ready">
-          <video controls preload="metadata" playsInline src={video.url} poster={video.posterUrl || undefined} />
+          <video controls preload="metadata" playsInline src={video.url} poster={ownerPoster || undefined} />
           <div className="fazajoo-video-uploader__meta">
             <strong>ویدئوی آگهی آماده است</strong>
             <span>

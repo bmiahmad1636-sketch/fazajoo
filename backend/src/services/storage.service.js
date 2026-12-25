@@ -250,6 +250,7 @@ async function uploadAdImage({
   mimeType,
   originalName,
   userId,
+  onKey,
 }) {
   const key =
     `ad-images/${userId}/${crypto.randomUUID()}${safeExtension(
@@ -257,6 +258,8 @@ async function uploadAdImage({
       mimeType
     )}`;
 
+  // Persist the draft before sending bytes so a failed upload can also expire.
+  await onKey(userId,key.split("/")[2]);
   await client().send(
     new PutObjectCommand({
       Bucket:
@@ -272,7 +275,7 @@ async function uploadAdImage({
         mimeType,
 
       CacheControl:
-        "public, max-age=31536000, immutable",
+        "private, no-store",
     })
   );
 

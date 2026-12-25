@@ -20,7 +20,7 @@ function fixture(overrides={}) {
     if (/UPDATE spaces SET listing_type/.test(sql)) {row={...row,phone:args[11],phone_visible:args[24]??row.phone_visible};return {rows:[row]};}
     return {rows:row?[row]:[]};
   };
-  runInNewContext(read(controller)+'\nmodule.exports.__test={mapSpace,clean,validate};',{module,console,URL,Buffer,require:n=>n==='../db/pool'?{query}:n==='../services/securityMonitoring.service'?{recordContactReveal:async()=>{reveals++}}:n==='../services/smartSearch.service'?{createNotificationsForNewOffer:()=>{}}:n.startsWith('../services/')?{}:actualRequire(n)});
+  runInNewContext(read(controller)+'\nmodule.exports.__test={mapSpace,clean,validate};',{module,console,URL,Buffer,require:n=>n==='../db/pool'?{query}:n==='../services/listingImagesE2E03.cjs'?{write:(_owner,_old,_next,sql,args)=>query(sql,args)}:n==='../services/securityMonitoring.service'?{recordContactReveal:async()=>{reveals++}}:n==='../services/smartSearch.service'?{createNotificationsForNewOffer:()=>{}}:n.startsWith('../services/')?{}:actualRequire(n)});
   async function invoke(fn,who=viewer,body={},role='user') {
     const req={params:{id},user:{id:who,system_role:role},body,get:()=>'',ip:'127.0.0.1'};
     const res={code:200,headers:{},set(k,v){this.headers[k]=v;return this;},status(c){this.code=c;return this;},json(v){this.data=v;return this;}};

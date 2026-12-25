@@ -1,3 +1,4 @@
+import OwnerImage from "../components/OwnerImageE2E03";
 import { landRequestAreaText } from "../utils/displayedSpaceArea";
 import { requiresCityChoice, selectedCity } from "../../shared/match-v2/city-me07.mjs";
 import ListingContactPrivacy from "../components/ListingContactPrivacy";
@@ -1538,7 +1539,7 @@ function AddParking() {
                           {al01DemandArt ? (
                             <img className="al01-demand-art" src={al01DemandArt} alt={`تصویر نمونه درخواست ${spaceLabel}`} />
                           ) : form.imageUrl ? (
-                            <img
+                            <OwnerImage
                               src={
                                 form.imageUrl
                               }
