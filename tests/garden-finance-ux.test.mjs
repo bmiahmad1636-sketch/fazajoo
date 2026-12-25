@@ -1,3 +1,4 @@
+import { checkPrices } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -88,12 +89,12 @@ test('final garden rent is conditional on full deposit and wired to server canon
  assert.match(backend,/fullDepositGarden \? ""/);
  assert.match(backend,/fullDepositGarden \? "negotiable"/);
 });
-test('price fields for requested garden and all unrelated categories remain separate',()=>{
+test('price fields for requested garden and all unrelated categories remain separate',async () =>{
  const card=read('src/components/ParkingCard.jsx');
  const details=read('src/pages/ParkingDetails.jsx');
  assert.match(card,/!isWanted&&category==="garden"\?gardenFinancialHeadline/);
  assert.match(details,/gardenFinancialRows/);
- assert.match(details,/<ShopMoneyRows items=\{gardenPriceRows\} compact \/>/);
+ await checkPrices('garden');
  assert.match(card,/gardenBudgetText/);
  assert.match(card,/parking-card__garden-money-row/);
  assert.match(details,/gardenBudgetText/);

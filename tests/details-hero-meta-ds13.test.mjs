@@ -1,3 +1,5 @@
+import { mount, chatLinks } from './support/fix02-render.mjs';
+import { listing, agent } from './support/fix02-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,11 +22,18 @@ test('DS13 separates city from chips on wide layouts without hidden fields', () 
   assert.doesNotMatch(css, /display:\s*none|text-overflow|line-clamp|position:\s*(?:absolute|fixed)|overflow:\s*hidden/);
   assert.ok(css.startsWith('/* Fazajoo DS-13'));
 });
-test('DS13 does not alter protected behavior from DS12', () => {
+test('DS13 does not alter protected behavior from DS12', async () => {
   for (const key of [
     'const ds12PriceCard', 'handleFavorite', 'handleShare', 'getSpaceContact',
     'TrustSafetyActions', 'handlePhoneToggle', 'setIsGalleryOpen(true)',
-    'NeshanApproximateMap', 'to={`/chat/${parking.id}`}',
+    'NeshanApproximateMap',
     'parking?.spaceAttributes', 'category === "garden"',
   ]) assert.ok(jsx.includes(key), key);
+  const space=listing('parking',true);
+  const open=preview=>mount('ParkingDetails',{space,user:agent,query:'contact=agency',preview});
+  const ready=await open({allowed:true,chatType:'agency',existingChatId:'c1'});
+  assert.deepEqual(chatLinks(ready),['/chat/'+space.id+'?chatType=agency&conversationId=c1']);
+  for(const preview of [{allowed:false,chatType:'agency'},{allowed:true,chatType:'personal'},null]){
+    assert.deepEqual(chatLinks(await open(preview)),[],'denied work contact cannot fall back to personal chat');
+  }
 });

@@ -1,3 +1,4 @@
+import { checkPrices } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -101,11 +102,10 @@ test('card price shows ONLY money rows and term badges reside beneath city',()=>
   assert.match(card,/<ParkingRentalBadges[\s\S]*?wanted=\{isWanted\} compact/);
   assert.doesNotMatch(card,/parkingTermLabel/);
 });
-test('both detail price locations show complete specialist amounts, not just generic monthly rate',()=>{
+test('both detail price locations show complete specialist amounts, not just generic monthly rate',async () =>{
   const details=read('src/pages/ParkingDetails.jsx');
   assert.match(details,/parkingPriceItems = category === "parking" \? parkingMoneyRows/);
-  const matches=details.match(/ShopMoneyRows items=\{parkingPriceItems\} compact stacked|ShopMoneyRows items=\{parkingPriceItems\} stacked/g)||[];
-  assert.equal(matches.length,2);
+  await checkPrices('parking');
   assert.match(details,/<ParkingRentalBadges[\s\S]*?wanted=\{isWanted\}/);
 });
 test('financial mode has its own specialist section, without repeating term and type inside price',()=>{

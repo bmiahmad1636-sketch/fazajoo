@@ -1,3 +1,4 @@
+import { checkPreview } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +10,6 @@ import {
 } from '../src/utils/landContract.js';
 import {makeLandAttributes,landOfferFromAttributes} from '../src/utils/landOffer.js';
 import {readLandRental,writeLandRental} from '../src/utils/landRental.js';
-import {toSpaceProfile} from '../src/utils/spaceProfile.js';
 import {compareSpaceListings} from '../src/utils/spaceCompatibility.js';
 const require=createRequire(import.meta.url);
 const {cleanLandFinance,validateLandFinance,landFinancePrice,readWantedLandFinance}=require('../backend/src/utils/landRentalFinance.js');
@@ -114,9 +114,10 @@ test('F5-05 no false period match between seasonal and monthly land contracts',(
  const result=compareSpaceListings(wanted,offer);
  assert.ok(result.conflicts.includes('land-primary-term'));
 });
-test('F5-05 every UI and server integration path references the same contract',()=>{
+test('F5-05 every UI and server integration path references the same contract',async () =>{
  for(const p of ['src/pages/AddParking.jsx','src/pages/EditParking.jsx']){
-  const src=read(p);assert.match(src,/validateLandContract/);assert.match(src,/landContractPrice/);assert.match(src,/landContractRows/);
+  const src=read(p);assert.match(src,/validateLandContract/);assert.match(src,/landContractPrice/);assert.match(src,/landContractHeadline/);
+  await checkPreview('land',p.endsWith('/EditParking.jsx'));
  }
  assert.match(read('src/components/ParkingCard.jsx'),/landContractMoneyRows/);
  assert.match(read('src/pages/ParkingDetails.jsx'),/landContractMoneyRows/);

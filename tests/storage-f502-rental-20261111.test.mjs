@@ -1,3 +1,4 @@
+import { checkPreview, checkPrices } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -6,11 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 import { STORAGE_OFFER_DEFAULT,makeStorageAttributes,storageOfferFromAttributes } from '../src/utils/storageOffer.js';
 import { readWarehouseRequest,writeWarehouseRequest,EMPTY_WAREHOUSE_REQUEST,warehouseRequestValidation,storageRequestAreaText } from '../src/utils/warehouseRequest.js';
-import { validateStorageRental,storageListingPrice,storageMoneyRows,storageFinancialHeadline,pickStorageRental,changeStorageTerm,changeStorageMode,changeStorageUnit,STORAGE_RENTAL_OPTIONS } from '../src/utils/storageRental.js';
+import { validateStorageRental,storageListingPrice,storageMoneyRows,storageFinancialHeadline,changeStorageTerm,changeStorageMode,changeStorageUnit,STORAGE_RENTAL_OPTIONS } from '../src/utils/storageRental.js';
 import { readRentalTermSnapshot,inspectListingRentalAlignment } from '../src/utils/rentalTermBridge.js';
 const require = createRequire(import.meta.url);
 const {cleanStorageSpaceAttributes}=require('../backend/src/utils/storageSpaceAttributes.js');
-const {cleanStorageFinance,validateStorageFinance,storageFinancePrice,readWantedStorageFinance}=require('../backend/src/utils/storageRentalFinance.js');
+const {validateStorageFinance,storageFinancePrice,readWantedStorageFinance}=require('../backend/src/utils/storageRentalFinance.js');
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const src=(p)=>readFileSync(resolve(root,p),'utf8');
 const offerBase = ()=>({...STORAGE_OFFER_DEFAULT,spaceType:'indoor',allowedPurposes:['personal'],access:'24h'});
@@ -152,23 +153,23 @@ test('the interface shares ONE RT-00 based rental fields component, with separat
  assert.match(c,/category === "storage"/);
  assert.match(w,/<ParkingRentalFields category="storage"/);
 });
-test('register and edit both persist and validate typed storage rent without generic final-price input',()=>{
+test('register and edit both persist and validate typed storage rent without generic final-price input',async () =>{
  const add=src('src/pages/AddParking.jsx'),edit=src('src/pages/EditParking.jsx');
  for(const text of [add,edit]) {
   assert.match(text,/validateStorageRental/);
   assert.match(text,/storageListingPrice/);
   assert.match(text,/storageFinancialHeadline/);
-  assert.match(text,/storageFinancialRows/);
+  await checkPreview('storage',text===edit);
   assert.match(text,/category="storage" value=\{form\.storageOffer\}/);
   assert.match(text,/writeWarehouseRequest\("", form\.warehouseRequest\)/);
  }
 });
-test('both cards and both detail pricing zones use specialized deposit + rent without generic price fallback',()=>{
+test('both cards and both detail pricing zones use specialized deposit + rent without generic price fallback',async () =>{
  const c=src('src/components/ParkingCard.jsx');
  const d=src('src/pages/ParkingDetails.jsx');
  assert.match(c,/storageWantedData/);assert.match(c,/storageFinancial\.length/);
  assert.match(c,/storageFinancial\.length \? storageFinancial/);
- assert.equal((d.match(/ShopMoneyRows items=\{storagePriceItems\}/g)||[]).length,2);
+ await checkPrices('storage',{cards:true});
  assert.match(d,/category === "storage" && <ParkingRentalBadges category="storage"/);
 });
 test('storage-specific backend protects both sides and never derives arbitrary generic price',()=>{

@@ -1,3 +1,5 @@
+import { mount, component, setCity } from './support/fix02-render.mjs';
+import { listing } from './support/fix02-fixtures.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
@@ -63,8 +65,29 @@ test("saved pin is not cleared or moved by city selection; pending flight is can
  const p=read("src/components/NeshanLocationPicker.jsx"); const part=p.slice(p.indexOf("const savedLng = value?.lng;"),p.indexOf("}, [city, status, savedLat, savedLng, cityFlightDelay]);"));
  assert.ok(part.indexOf("if (hasSavedPoint) return undefined;")<part.indexOf("lastFormCityRef.current = name;"));assert.match(part,/pendingCityFlightRef.current = delay/);assert.doesNotMatch(part,/onChangeRef\.current|drawPoint\(/);assert.match(p,/window.clearTimeout\(pendingCityFlightRef.current\)/);assert.match(p,/stopCityFlight\(\);\s*map.panBy/);
 });
-test("all existing edit handlers, validation and specialist request fields are byte-identical to ED13",()=>{
- const s=read("src/pages/EditParking.jsx");const start=s.indexOf("  const handleChange = (event) => {");const end=s.indexOf("  if (!parking) {",s.indexOf("  const saveEdit = async"));assert.equal(hash(s.slice(start,end)),"44dd81d0d90053159510864cc703aba68b06adb749feecbebe0a9c5067b31854");
+test("edit validation checks the chosen city and preserves specialist fields, price and privacy",async()=>{
+ const ui=await mount('EditParking',{space:listing('land')});
+ const city=()=>ui.one(component('IranCityAutocomplete')).props;
+ await setCity(ui,'فیروزآباد',1070009001313);
+ assert.equal(city().cityId,1070009001313);
+ await setCity(ui,'هادی شهر');
+ assert.equal(city().cityId,null);
+ await ui.submit();
+ assert.equal(ui.updates.length,0);
+ assert.equal(city().error,true);
+ await setCity(ui,'هادی شهر',10200016002394);
+ const privacy=()=>ui.one(component('ListingContactPrivacy')).props;
+ assert.equal(privacy().visible,false);
+ await ui.act(()=>privacy().onChange(true));
+ await ui.submit();
+ assert.equal(ui.updates.length,1);
+ const {body}=ui.updates[0];
+ assert.equal(body.city,'هادی شهر');
+ assert.equal(body.cityId,10200016002394);
+ assert.equal(body.phoneVisible,true);
+ assert.equal(Number(body.spaceAttributes.values.longDepositRial),250000000);
+ assert.equal(Number(body.price),18000000);
+ const s=read("src/pages/EditParking.jsx");
  const wanted=s.indexOf('                                     {isWanted && parking?.category === "parking" && (');const wantedEnd=s.indexOf("\n                  </div>\n                </section>",wanted);assert.equal(hash(s.slice(wanted,wantedEnd)),"7698e4ab135dd1a348b8ef14a0a35498616c1d5da6bceaf0554dcb467e49b7a9");
  assert.equal(hash(read("src/pages/EditParkingPremiumED11.css")),"68cafac4553ea3d732793b2c8869886939d50abdbdeed9089c9440a35dd3d148");
 });

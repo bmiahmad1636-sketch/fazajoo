@@ -1,3 +1,4 @@
+import { checkPrices } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -78,9 +79,8 @@ test('Phase08C: edit begins with safe complete villaOffer state, avoiding white 
  const edit=readFileSync(new URL('../src/pages/EditParking.jsx',import.meta.url),'utf8');
  assert.match(edit,/villaOffer:\s*\{\.\.\.VILLA_OFFER_DEFAULT,availableStays:\[\],extraFeatures:\[\]\}/);
 });
-test('Phase08C: detail summary uses villa financial rows instead of generic amount',()=>{
- const detail=readFileSync(new URL('../src/pages/ParkingDetails.jsx',import.meta.url),'utf8');
- assert.match(detail,/villaPriceRows\.length\s*\?\s*\(\s*<ShopMoneyRows items=\{villaPriceRows\} compact/);
+test('Phase08C: detail summary uses villa financial rows instead of generic amount',async()=>{
+ await checkPrices('villa');
 });
 test('Phase08C: offer opt-in and two listing surfaces remain wired',()=>{
  const fields=readFileSync(new URL('../src/components/VillaOfferFields.jsx',import.meta.url),'utf8');

@@ -1,3 +1,4 @@
+import { checkPreview } from './support/fix02-money.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,13 @@ for (const [label, source] of [['ثبت', add], ['ویرایش', edit]]) {
   test(`${label}: یادداشت تکراری رهن کامل باغ در مرحله نهایی نیست`, () => {
     assert.doesNotMatch(source, /className=["']fj-go-price-note["']/);
   });
-  test(`${label}: پیش‌نمایش زنده مالی هر ۹ دسته حفظ شده`, () => {
+  test(`${label}: پیش‌نمایش زنده مالی هر ۹ دسته حفظ شده`, async () => {
+    if(source===add) {
+      for(const category of ['parking','storage','warehouse','shop','land','garden','villa','residential','other']) {
+        await checkPreview(category);
+      }
+      return;
+    }
     for (const fn of [
       'parkingFinancialHeadline', 'storageFinancialHeadline',
       'industrialFinancialHeadline', 'landContractHeadline',

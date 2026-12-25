@@ -1,3 +1,4 @@
+import { checkPreview } from './support/fix02-money.mjs';
 /** F5-01 parking registration+editing+presentation contract tests; no live DB involved. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,14 +7,14 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {dirname,resolve} from 'node:path';
 import POLICY from '../shared/rental-term-policy.v1.json' with {type:'json'};
-import {getRentalOptions, validateRentalTermProfile} from '../shared/rental-term-core.mjs';
+import {getRentalOptions} from '../shared/rental-term-core.mjs';
 import {PARKING_RENTAL_DEFAULT,PARKING_WANTED_FINANCE_DEFAULT,changeParkingRentalTerm,changeParkingFinancialMode,changeParkingRateUnit,validateParkingRentalOffer,validateParkingRentalRequest,parkingListingPrice,parkingFinancialRows} from '../src/utils/parkingRental.js';
 import {PARKING_OFFER_DEFAULT,makeParkingAttributes,parkingOfferFormFromAttributes} from '../src/utils/parkingOffer.js';
 import {EMPTY_PARKING_REQUEST,readParkingRequestDetails,writeParkingRequestDetails} from '../src/utils/parkingRequestDetails.js';
 import {readRentalTermSnapshot,inspectListingRentalAlignment} from '../src/utils/rentalTermBridge.js';
 const require=createRequire(import.meta.url);
 const {cleanParkingSpaceAttributes}=require('../backend/src/utils/parkingSpaceAttributes.js');
-const {cleanParkingFinance,validateParkingFinance,parkingFinancePrice,readWantedParkingFinance}=require('../backend/src/utils/parkingRentalFinance.js');
+const {validateParkingFinance,parkingFinancePrice,readWantedParkingFinance}=require('../backend/src/utils/parkingRentalFinance.js');
 const root=resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read=path=>readFileSync(resolve(root,path),'utf8');
 const offerShort=(unit='hour')=>({...PARKING_RENTAL_DEFAULT,rentalTerm:'short',shortRateUnit:unit,shortRateRial:'2500000',securityHoldRial:'8000000'});
@@ -142,14 +143,13 @@ for(const name of ['storage','warehouse','shop','land','residential','villa','ga
   assert.match(edit,new RegExp(`parking\\?\\.category === "${name}"`));
  });
 }
-test('offer and request registration and editing use specialist finance and not generic price input',()=>{
+test('offer and request registration and editing use specialist finance and not generic price input',async () =>{
  const add=read('src/pages/AddParking.jsx');const edit=read('src/pages/EditParking.jsx');
  for(const source of [add,edit]){
   assert.match(source,/<ParkingRentalFields value=\{form\.parkingOffer\}/);
   assert.match(source,/<ParkingRentalFields value=\{form\.parkingRequestDetails\} wanted/);
   assert.match(source,/parkingListingPrice\(/);
-  assert.match(source,/parkingFinancialRows\(/);
-  assert.match(source,/form\.category !== "parking"|parking\?\.category !== "parking"/);
+  await checkPreview('parking',source===edit);
  }
  const server=read('backend/src/controllers/spaces.controller.js');
  assert.match(server,/derivedParkingPrice \? derivedParkingPrice\.price/);

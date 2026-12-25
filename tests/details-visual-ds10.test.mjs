@@ -1,3 +1,5 @@
+import { mount, chatLinks, one, click } from './support/fix02-render.mjs';
+import { listing } from './support/fix02-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -32,14 +34,28 @@ test('DS10 compacts details and preserves mobile and accessibility rules', () =>
   assert.doesNotMatch(css, /display:\s*none\s*!important|line-clamp|text-overflow:\s*ellipsis/);
   assert.match(css, /white-space:\s*normal/);
 });
-test('DS08 full image, lightbox, navigation and important contact behaviors remain', () => {
+test('DS08 full image, lightbox, navigation and important contact behaviors remain', async () => {
   assert.match(originalCss, /object-fit: contain/);
   for (const snippet of [
     'setIsGalleryOpen(true)', 'showPreviousImage()', 'showNextImage()',
     'className="parking-details-lightbox"', 'getSpaceContact',
     'getFavoriteStatus', 'TrustSafetyActions', 'NeshanApproximateMap',
-    'to={`/chat/${parking.id}`}', 'handleDelete', 'handleEdit',
+    'handleDelete', 'handleEdit',
     'parking.video?.url', 'isWanted && category === "villa"',
     'category === "garden"', 'category === "residential"'
   ]) assert.ok(jsx.includes(snippet), `Missing protected behavior: ${snippet}`);
+  const space=listing('storage');
+  const ui=await mount('ParkingDetails',{space});
+  const links=['/chat/'+space.id];
+  assert.deepEqual(chatLinks(ui),links);
+  await click(ui,'parking-details-gallery__image-button');
+  const image=()=>one(ui.one('parking-details-lightbox'),el=>el.type==='img').props.src;
+  assert.equal(image(),space.imageUrls[0]);
+  await click(ui,'parking-details-lightbox__nav--next');
+  assert.equal(image(),space.imageUrls[1]);
+  await click(ui,'parking-details-lightbox__nav--prev');
+  assert.equal(image(),space.imageUrls[0]);
+  await click(ui,'parking-details-lightbox__close');
+  assert.equal(ui.all('parking-details-lightbox').length,0);
+  assert.deepEqual(chatLinks(ui),links);
 });

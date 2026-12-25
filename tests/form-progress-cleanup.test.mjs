@@ -1,3 +1,4 @@
+import { mount, one, all, text, click, chooseWanted, fillParkingRequest } from './support/fix02-render.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,9 +27,24 @@ test('add: form expands to a single column without a wasted sidebar', () => {
   assert.match(css, /\.add-parking-layout\s*\{[^}]*max-width:\s*1120px/s);
 });
 
-test('add: functional step status inside form remains', () => {
-  assert.match(add, /className="add-parking-form-header__step"/);
-  assert.match(add, /مرحله \{displayedStep\}/);
+test('add: functional step status inside form remains', async () => {
+  const ui=await mount('AddParking');
+  function progress(label,count,index) {
+    const form=ui.one(e=>e.type==='form');
+    assert.equal(text(one(form,'add-parking-form-header__step')).trim(),label);
+    const steps=all(one(form,'al01-progress'),e=>e.type==='li');
+    assert.equal(steps.length,count);
+    assert.deepEqual(steps.map(s=>s.props['aria-current']==='step'),steps.map((_,i)=>i===index));
+    assert.deepEqual(steps.map(s=>s.props['data-state']),steps.map((_,i)=>i===index?'current':i<index?'complete':'upcoming'));
+  }
+  progress('مرحله ۱ از ۳',3,0);
+  await chooseWanted(ui);
+  progress('مرحله ۱ از ۲',2,0);
+  await fillParkingRequest(ui);
+  await click(ui,'add-parking-button--primary');
+  progress('مرحله ۲ از ۲',2,1);
+  await click(ui,'add-parking-button--secondary');
+  progress('مرحله ۱ از ۲',2,0);
 });
 
 test('add: validation and next/back/publish actions remain', () => {

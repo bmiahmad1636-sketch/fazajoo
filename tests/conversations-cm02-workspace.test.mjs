@@ -1,3 +1,5 @@
+import { mount } from './support/fix02-render.mjs';
+import { listing } from './support/fix02-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -25,9 +27,22 @@ test('chat scroll stays inside message pane, not whole document',()=>{
 test('send, read, delete, moderation and agency navigation are retained',()=>{
  for(const s of ['sendMessage(chat.id, text)','markChatRead(nextChat.id)','deleteMessageForAll(chat.id, message.id)','deleteMessageForMe(chat.id, message.id)','getChatLegalStatus(chat.id)','subscribeChat(chat.id','handleUnblockInsideChat','chatBlocked ||','|| chatBlocked','/agency/inbox','TrustSafetyActions','maxLength={2000}','(message.readAt ? 15 : 1440) * 60000'].filter(s=>s!=='chatBlocked ||')) assert.ok(chat.includes(s),s);
 });
-test('composer and blocked state stay accessible in scoped compact layout',()=>{
+test('composer and blocked state stay accessible in scoped compact layout',async () =>{
  assert.match(chatCss,/\.fj-chat-cm02 \.chat-form \{[^}]*grid-template-columns: minmax\(0,1fr\) auto/);
- assert.ok(chat.includes('disabled={chatBlocked}'));
+ for(const flag of [null,'introPending','blockedByMe','blockedMe','pairBlocked','chatBlocked','globalBlocked','moderationBlocked']){
+   const status=flag ? {[flag]:true} : {};
+   const ui=await mount('Chat',{space:listing('parking'),query:'conversationId=c1',status});
+   const input=ui.one(e=>e.type==='textarea');
+   assert.equal(input.props.disabled,Boolean(flag),String(flag));
+   const send=()=>ui.one(e=>e.props.type==='submit').props;
+   assert.equal(send().disabled,true,'empty message');
+   // Force a draft even when disabled to exercise the handler's own guard.
+   await ui.act(()=>input.props.onChange({target:{value:'سلام'}}));
+   assert.equal(send().disabled,Boolean(flag),String(flag));
+   assert.equal(ui.all('chat-send-error__unblock').length,flag==='blockedByMe'?1:0);
+   await ui.submit();
+   assert.deepEqual(ui.sent,flag?[]:[{id:'c1',text:'سلام'}],String(flag));
+ }
  assert.ok(chat.includes('chat-form__error'));
  assert.ok(chat.includes('chat-send-error__unblock'));
 });

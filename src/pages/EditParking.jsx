@@ -1495,8 +1495,6 @@ parking?.category === "storage" ? storageListingPrice(isWanted?form.warehouseReq
 
                       {isWanted && parking?.category === "land"
                         ? (landRequestAreaText(form.landRental) || "متراژ مشخص نشده")
-                        : !isWanted && parking?.category === "land"
-                        ? (landContractHeadline(form.landOffer,false)||"شرایط مالی مشخص نشده")
                         : isWanted && parking?.category === "shop"
                         ? (shopRequestAreaText(form.shopRequest) || "متراژ مشخص نشده")
                         : isWanted && parking?.category === "parking"
