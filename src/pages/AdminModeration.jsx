@@ -45,11 +45,11 @@ function actionHelp(action) {
     pair_block: "ارتباط این دو حساب در همه گفتگوها و شروع گفتگوهای جدید محدود می‌شود.",
     pair_unblock: "محدودیت سراسری ارتباط بین این دو حساب برداشته می‌شود.",
     user_suspend: "کل حساب کاربر تعلیق می‌شود و نشست‌های قبلی او نیز باطل می‌شوند.",
-    user_restore: "حساب کاربر دوباره فعال می‌شود.",
+    user_restore: "فقط تعلیق ناشی از همین گزارش رفع می‌شود.",
     listing_disable: "فقط آگهی گزارش‌شده غیرفعال می‌شود.",
-    listing_enable: "آگهی گزارش‌شده دوباره فعال می‌شود.",
+    listing_enable: "فقط توقف این گزارش رفع می‌شود. وضعیت قبلی مالک و سایر دستورها محفوظ می‌مانند.",
     video_disable: "فقط نمایش ویدئوی آگهی متوقف می‌شود و خود آگهی و تصاویر باقی می‌مانند. فایل برای سابقه و امور حقوقی حذف نمی‌شود.",
-    video_enable: "نمایش ویدئوی آگهی دوباره فعال می‌شود.",
+    video_enable: "فقط توقف ویدئو از همین گزارش رفع می‌شود.",
     refer_legal: "فقط ارجاع داخلی ثبت می‌شود و پرونده قضایی به‌صورت خودکار ساخته نمی‌شود.",
   };
   return help[action] || "";
@@ -65,11 +65,11 @@ function availableActions(report) {
   const items = [];
   if (report.reported_user_id) {
     items.push(["warning", "اخطار به کاربر"]);
-    items.push(report.reported_is_active === false ? ["user_restore", "فعال‌سازی دوباره حساب"] : ["user_suspend", "تعلیق حساب کاربر"]);
+    if(report.reported_system_role!=="admin")items.push(report.active_domains?.includes("user") ? ["user_restore", "فعال‌سازی دوباره حساب"] : ["user_suspend", "تعلیق حساب کاربر"]);
   }
   if (report.target_type === "chat") {
     if (report.chat_exists) {
-      items.push(report.chat_moderation_mode === "blocked" ? ["chat_restore", "رفع محدودیت این گفتگو"] : ["chat_restrict", "محدودکردن این گفتگو"]);
+      items.push(report.active_domains?.includes("moderation") ? ["chat_restore", "رفع محدودیت این گفتگو"] : ["chat_restrict", "محدودکردن این گفتگو"]);
     }
     if (report.reported_user_id) {
       items.push(["pair_block", "قطع ارتباط این دو کاربر"]);

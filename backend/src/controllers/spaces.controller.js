@@ -124,7 +124,7 @@ function isVideoOwnedByUser(video, userId) {
     const index = parsed.pathname.indexOf(marker);
     if (index === -1) return false;
     const parts = parsed.pathname.slice(index + marker.length).split("/").filter(Boolean).map(decodeURIComponent);
-    return parts.length === 2 && parts[0] === String(userId);
+    return parts.length === 2 && parts[0] === String(userId) && video.key && video.key===storage.keyFromAdVideoApiUrl(video.url);
   } catch { return false; }
 }
 
@@ -151,6 +151,7 @@ function mapSpace(row, { includePhone = false, includeExactLocation = false, inc
     imageUrl,
     imageUrls,
     video: (() => { const v = videoFromMedia(row.media_items); return v && (v.status === "ready" || includeModeratedMedia) ? v : null; })(),
+    ...(includeModeratedMedia?{managementLocked:Boolean(row.enforcement_paused||row.legal_hold)}:{}),
     videoModerationStatus: videoFromMedia(row.media_items)?.status || null,
     residentialDetails: row.residential_details || {},
     villaDetails: row.villa_details || {},
@@ -690,7 +691,7 @@ async function getForEdit(req, res) {
 async function mine(req, res) {
   try {
     await ensureImageSchema();
-    const result = await query(`SELECT ${FIELDS} FROM spaces WHERE owner_id=$1 ORDER BY created_at DESC`, [req.user.id]);
+    const result = await query(`SELECT ${FIELDS},enforcement_paused FROM spaces WHERE owner_id=$1 ORDER BY created_at DESC`, [req.user.id]);
     return res.json({ ok: true, spaces: result.rows.map((row) => mapSpace(row, { includeExactLocation: true, includeModeratedMedia: true })) });
   } catch (error) {
     console.error("Mine spaces error:", error);
@@ -745,18 +746,18 @@ async function create(req, res) {
 async function update(req, res) {
   try {
     await ensureImageSchema();
-    const existing = await query(`SELECT ${FIELDS}, xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
+    const existing = await query(`SELECT ${FIELDS}, enforcement_paused,xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
     if (!existing.rows[0]) return res.status(404).json({ ok: false, message: "آگهی پیدا نشد." });
     if (existing.rows[0].owner_id !== req.user.id && req.user.system_role !== "admin") {
       return res.status(403).json({ ok: false, message: "اجازه ویرایش این آگهی را ندارید." });
     }
-    if (existing.rows[0].legal_hold && req.user.system_role !== "admin") {
-      return res.status(423).json({ ok: false, message: "این آگهی تحت حفاظت حقوقی است و در حال حاضر قابل ویرایش نیست." });
+    if (existing.rows[0].legal_hold || existing.rows[0].enforcement_paused) {
+      return res.status(423).json({ ok: false, message: "آگهی تا رفع محدودیت مدیریتی یا حقوقی قابل ویرایش نیست." });
     }
     if (req.body?.phoneVisible !== undefined && typeof req.body.phoneVisible !== "boolean") return res.status(400).json({ ok: false, message: "گزینه نمایش شماره تماس معتبر نیست." });
     const existingVideo = videoFromMedia(existing.rows[0].media_items);
     const merged = clean({ ...mapSpace(existing.rows[0], { includePhone: true, includeExactLocation: true, includeModeratedMedia: true }), ...req.body });
-    if (existingVideo?.status === "blocked" && req.user.system_role !== "admin") {
+    if (existingVideo?.status === "blocked") {
       const sameVideo = merged.video?.url === existingVideo.url;
       if (!sameVideo) {
         return res.status(423).json({ ok: false, message: "ویدئوی این آگهی توسط مدیریت محدود شده و تا پایان بررسی قابل حذف یا جایگزینی نیست." });
@@ -766,7 +767,10 @@ async function update(req, res) {
     }
     if (!bindCity(merged,req.body || {},existing.rows[0])) return invalidCity(res);
     const error = validate(merged);
-    if (merged.video && req.user.system_role !== "admin" && !isVideoOwnedByUser(merged.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
+    if (existingVideo && merged.video?.url===existingVideo.url) {
+      merged.video=existingVideo;merged.mediaItems=[existingVideo];
+    }
+    if (merged.video && merged.video!==existingVideo && !isVideoOwnedByUser(merged.video,existing.rows[0].owner_id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });
     const result = await images.write(existing.rows[0].owner_id, existing.rows[0], {image_url:merged.imageUrl, image_urls:merged.imageUrls, media_items:merged.mediaItems},
       `UPDATE spaces SET listing_type=$2,category=$3,custom_category=$4,category_label=$5,status=$6,title=$7,city=$8,area=$9,price=$10,price_type=$11,phone=$12,image_url=$13,image_urls=$14::jsonb,residential_details=$15::jsonb,villa_details=$16::jsonb,garden_details=$17::jsonb,description=$18,agency_network_consent=$19,location_lat=$20,location_lng=$21,media_items=$22::jsonb,shop_details=$23::jsonb,space_attributes=$24::jsonb,phone_visible=COALESCE($25::boolean,phone_visible),updated_at=NOW()
@@ -774,7 +778,9 @@ async function update(req, res) {
       [req.params.id, merged.listingType, merged.category, merged.customCategory, merged.categoryLabel, merged.status, merged.title, merged.city, merged.area, merged.price, merged.priceType, merged.phone, merged.imageUrl, JSON.stringify(merged.imageUrls), JSON.stringify(merged.residentialDetails), JSON.stringify(merged.villaDetails), JSON.stringify(merged.gardenDetails), merged.description, merged.agencyNetworkConsent, merged.locationLat, merged.locationLng, JSON.stringify(merged.mediaItems), JSON.stringify(merged.shopDetails), JSON.stringify(merged.spaceAttributes), req.body?.phoneVisible ?? null]
     );
     if (existingVideo?.url && existingVideo.url !== merged.video?.url && existingVideo.status !== "blocked") {
-      storage.deleteAdVideo({ url: existingVideo.url, userId: existing.rows[0].owner_id }).catch((cleanupError) => {
+      query(`SELECT 1 FROM spaces s CROSS JOIN LATERAL jsonb_array_elements(s.media_items) m
+        WHERE m->>'key'=$1 OR m->>'url'=$2 LIMIT 1`,[existingVideo.key,existingVideo.url])
+        .then(linked=>linked.rowCount?null:storage.deleteAdVideo({ url: existingVideo.url, userId: existing.rows[0].owner_id })).catch((cleanupError) => {
         console.error("Old ad video cleanup error:", cleanupError);
       });
     }
@@ -789,9 +795,9 @@ async function update(req, res) {
 async function remove(req, res) {
   try {
     await ensureImageSchema();
-    const existing = await query(`SELECT id,owner_id,legal_hold,image_url,image_urls,media_items,xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
-    if (existing.rows[0]?.legal_hold && req.user.system_role !== "admin") {
-      return res.status(423).json({ ok: false, message: "این آگهی تحت حفاظت حقوقی است و قابل حذف نیست." });
+    const existing = await query(`SELECT id,owner_id,legal_hold,image_url,image_urls,media_items,enforcement_paused,xmin::text AS revision FROM spaces WHERE id=$1 LIMIT 1`, [req.params.id]);
+    if (existing.rows[0]?.legal_hold || existing.rows[0]?.enforcement_paused || videoFromMedia(existing.rows[0]?.media_items)?.status==="blocked") {
+      return res.status(423).json({ ok: false, message: "آگهی یا ویدئوی آن تا رفع محدودیت قابل حذف نیست." });
     }
     const row = existing.rows[0];
     if (!row || (row.owner_id !== req.user.id && req.user.system_role !== "admin")) {

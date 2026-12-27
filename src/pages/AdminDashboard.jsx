@@ -85,6 +85,8 @@ function AdminDashboard() {
   const [networkCredits, setNetworkCredits] = useState([]);
   const [networkCreditsLoading, setNetworkCreditsLoading] = useState(true);
   const [networkCreditsError, setNetworkCreditsError] = useState("");
+  const [grantReasons,setGrantReasons]=useState({});
+  const grantRequests=useRef({});
   const [grantAmounts, setGrantAmounts] = useState({});
   const [grantWorkingId, setGrantWorkingId] = useState("");
   // Invalidate outstanding requests and release private preview URLs on exit.
@@ -246,7 +248,7 @@ function AdminDashboard() {
         );
 
         const result =
-          await approveAgentApi(user.id);
+          await approveAgentApi(user.id,user.agencyRequestId,user.requestRevision);
 
         if (result?.user) {
           closeDocuments();
@@ -301,7 +303,7 @@ function AdminDashboard() {
         );
 
         const result =
-          await rejectAgentApi(user.id);
+          await rejectAgentApi(user.id,user.agencyRequestId,user.requestRevision);
 
         if (result?.user) {
           closeDocuments();
@@ -524,6 +526,8 @@ function AdminDashboard() {
 
 
   const grantNetworkCredits = async (user) => {
+    const reason=(grantReasons[user.id]||"").trim();
+    if(reason.length<3)return showInSiteAlert("علت شارژ را وارد کنید.");
     const amount = Number(grantAmounts[user.id] || 0);
 
     if (!Number.isInteger(amount) || amount < 1) {
@@ -538,7 +542,11 @@ function AdminDashboard() {
 
     try {
       setGrantWorkingId(user.id);
-      const result = await grantAdminNetworkCredits(user.id, amount);
+      const key=JSON.stringify([user.id,amount,reason]);
+      const requestId=grantRequests.current[key] ||= crypto.randomUUID();
+      const result = await grantAdminNetworkCredits(user.id, amount, reason, requestId);
+      delete grantRequests.current[key];
+      setGrantReasons(current=>({...current,[user.id]:""}));
 
       setNetworkCredits((current) =>
         current.map((item) =>
@@ -833,7 +841,7 @@ function AdminDashboard() {
                           <button
                             type="button"
                             className="admin-dashboard__approve-button"
-                            disabled={Boolean(workingUserId) || documentsLoading}
+                            disabled={Boolean(workingUserId) || documentsLoading || user.agencyDocumentsStatus!=="uploaded" || !user.isActive}
                             onClick={() =>
                               approveAgent(
                                 user
@@ -973,6 +981,13 @@ function AdminDashboard() {
                             </div>
 
                             {!credit && !networkCreditsLoading && <small role="status">سهمیه در دسترس نیست؛ صفحه را تازه کنید.</small>}
+                            <label>علت شارژ
+                              <input maxLength={500} disabled={Boolean(grantWorkingId)} value={grantReasons[user.id]||""}
+                                onChange={e=>setGrantReasons({...grantReasons,[user.id]:e.target.value})} />
+                            </label>
+                            {credit?.grants?.length>0 && <details style={{overflowWrap:"anywhere"}}><summary>آخرین شارژهای دستی</summary>
+                              {credit.grants.map(g=><p key={g.request_id}>{new Date(g.created_at).toLocaleString("fa-IR")} • {g.reason} • {g.amount} واحد، از {g.before_balance} به {g.after_balance} • مدیر <bdi>{g.actor}</bdi></p>)}
+                            </details>}
                             <div className="admin-dashboard__network-grant">
                               <input
                                 type="number"

@@ -44,21 +44,23 @@ export async function getAdminUsers() {
 }
 
 // تأیید مشاور
-export async function approveAgent(userId) {
+export async function approveAgent(userId, requestId, revision) {
   return request(
     `/admin/users/${userId}/approve-agent`,
     {
       method: "PATCH",
+      body:JSON.stringify({requestId,revision}),
     }
   );
 }
 
 // رد درخواست مشاور
-export async function rejectAgent(userId) {
+export async function rejectAgent(userId, requestId, revision) {
   return request(
     `/admin/users/${userId}/reject-agent`,
     {
       method: "PATCH",
+      body:JSON.stringify({requestId,revision}),
     }
   );
 }
@@ -101,10 +103,10 @@ export async function getAdminNetworkAgents() {
 }
 
 // شارژ دستی بسته فرصت شبکه برای یک مشاور
-export async function grantAdminNetworkCredits(userId, amount) {
+export async function grantAdminNetworkCredits(userId, amount, reason, requestId) {
   return request(`/admin/network/agents/${encodeURIComponent(userId)}/grant`, {
     method: "POST",
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify({ amount, reason, requestId }),
   });
 }
 

@@ -651,6 +651,7 @@ function MyParkings() {
                               مدیریت آگهی
                               <span className="my-parking-card__manage-chevron" aria-hidden="true">⌄</span>
                             </summary>
+                            {parking.managementLocked?<p role="status">تغییر وضعیت و ویرایش این آگهی تا رفع محدودیت امکان‌پذیر نیست.</p>:
                             <div className="my-parking-card__management-panel">
                               <div className="my-parking-card__status-control">
                                 <label htmlFor={`status-${parking.id}`}>
@@ -683,7 +684,7 @@ function MyParkings() {
                               >
                                 ویرایش آگهی
                               </Link>
-                            </div>
+                            </div>}
                           </details>
                         </div>
                       </div>

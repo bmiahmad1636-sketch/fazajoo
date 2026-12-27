@@ -10,7 +10,7 @@ test('migration replaces only the known listing FK and snapshots deleted referen
  assert.match(sql,/confrelid='spaces'::regclass/);assert.match(sql,/confdeltype NOT IN \('c','n'\)/);assert.match(sql,/ALTER COLUMN space_id DROP NOT NULL/);assert.match(sql,/REFERENCES spaces\(id\) ON DELETE SET NULL/);assert.match(sql,/BEFORE DELETE ON spaces/);assert.match(sql,/deleted_space_title=OLD.title/);assert.doesNotMatch(sql,/DELETE FROM (chats|messages)/i);
 });
 test('startup awaits migration before listening; transaction and rollback protect partial schema',()=>{
- assert.match(server,/ensureChatLifecycle\(\)\.then\(\(\) => server.listen/);assert.match(server,/CM03 startup protection failed[\s\S]*?process.exit\(1\)/);
+ assert.match(server,/ensureChatLifecycle\(\)\.then\(\(\)=>require\("\.\/services\/enforcementE2E05.cjs"\)\.ready\(\)\)\.then\(\(\) => server.listen/);assert.match(server,/CM03 startup protection failed[\s\S]*?process.exit\(1\)/);
 });
 test('listing and archive select preserve participant scope and hidden-message filters',()=>{
  assert.match(controller,/LEFT JOIN spaces s ON s.id = c.space_id/);assert.match(controller,/parkingId: row.space_id \|\| row.original_space_id/);assert.match(controller,/listingDeleted: !row.space_id/);assert.match(controller,/c.owner_id = \$1 OR c.requester_id = \$1/);assert.match(controller,/message_hidden_for_user h WHERE h.message_id=m.id AND h.user_id=\$1/);

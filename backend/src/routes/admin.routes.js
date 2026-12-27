@@ -90,7 +90,7 @@ router.get("/network/agents", async (req, res) => {
 
 router.post("/network/agents/:id/grant", async (req, res) => {
   try {
-    const quota = await grantPaidNetworkCredits(req.params.id, req.body?.amount);
+    const quota = await grantPaidNetworkCredits(req.params.id, req.body?.amount, req.user.id, req.body?.reason, req.body?.requestId);
     return res.json({
       ok: true,
       message: "سهمیه مشاور با موفقیت شارژ شد.",

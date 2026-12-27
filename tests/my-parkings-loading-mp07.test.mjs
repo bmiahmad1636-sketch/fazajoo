@@ -26,7 +26,10 @@ test("MP07 preserves real data loading, filtering and status changes byte-for-by
 });
 test("MP07 preserves the E2E03 card layout including request area and budget",()=>{
  const start=jsx.indexOf("          ) : filteredParkings.length");
- assert.equal(hash(jsx.slice(start)), "64947de77a24ef57164cb21ea1cfbd8f3d294c06c7339d1d188eacc64884a1f3");
+ const cards=jsx.slice(start);
+ assert.match(cards,/parking.managementLocked/);
+ const unlocked=cards.replace(/\{parking\.managementLocked\?<p role="status">[^<]+<\/p>:\n +<div className="my-parking-card__management-panel">/,'<div className="my-parking-card__management-panel">').replace('</div>}\n                          </details>','</div>\n                          </details>');
+ assert.equal(hash(unlocked), "64947de77a24ef57164cb21ea1cfbd8f3d294c06c7339d1d188eacc64884a1f3");
 });
 test("MP07 reuses approved responsive card sizes and respects reduced motion",()=>{
  assert.match(jsx,/import "\.\/MyParkingsDemandArtED14\.css";\s*import "\.\/MyParkingsLoadingMP07\.css";/);

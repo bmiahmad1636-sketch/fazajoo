@@ -1,3 +1,4 @@
+const verification=require("../services/agencyProofE2E05.cjs");
 const express = require("express");
 const router = express.Router();
 
@@ -311,16 +312,19 @@ router.get("/status", async (req, res) => {
     const requestResult = await pool.query(
       `SELECT id, agency_name, responsible_name, city, address,
               phone, license_number, status, rejection_reason,
-              created_at, updated_at
+              national_card_front,national_card_back,business_license,created_at, updated_at
        FROM agency_verification_requests
        WHERE user_id = $1
-       ORDER BY created_at DESC
+       ORDER BY created_at DESC,id DESC
        LIMIT 1`,
       [user.id]
     );
 
+    const latest=requestResult.rows[0];
+    const canComplete=user.agency_status==="pending" && !verification.proof(user.id,latest||{}).every(Boolean);
+    if(latest)for(const col of ["national_card_front","national_card_back","business_license"])delete latest[col];
     return res.json({
-      ok: true,
+      ok: true,canComplete,
       agencyStatus: user.agency_status || "none",
       accountType: user.account_type || "user",
       systemRole: user.system_role || "user",
@@ -415,7 +419,7 @@ router.post("/request", async (req, res) => {
       `SELECT id, phone, account_type, system_role, agency_status
        FROM users
        WHERE id = $1
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       [req.user.id]
     );
 
@@ -438,21 +442,22 @@ router.post("/request", async (req, res) => {
     }
 
     // شماره تماس درخواست از حساب احراز‌شده گرفته می‌شود، نه از ورودی قابل تغییر فرم.
+    const latest=(await client.query(`SELECT id,national_card_front,national_card_back,business_license
+       FROM agency_verification_requests WHERE user_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`,[user.id])).rows[0];
+    if(!user.id || user.account_type==="agent"||user.agency_status==="approved"||
+       (user.agency_status==="pending"&&verification.proof(user.id,latest||{}).every(Boolean))){
+      await client.query("ROLLBACK");
+      return res.status(409).json({ok:false,message:"درخواست فعال یا تأییدشده دارید."});
+    }
+    await verification.check(user.id,{
+      national_card_front:frontDoc,national_card_back:backDoc,business_license:licenseDoc
+    });
     normalized.phone = user.phone;
 
     // اگر قبلاً درخواست ثبت شده، همان درخواست را به‌روز می‌کنیم تا رکورد تکراری نسازیم.
-    const existingResult = await client.query(
-      `SELECT id
-       FROM agency_verification_requests
-       WHERE user_id = $1
-       ORDER BY created_at DESC
-       LIMIT 1`,
-      [user.id]
-    );
-
     let requestResult;
 
-    if (existingResult.rowCount > 0) {
+    if (latest) {
       requestResult = await client.query(
         `UPDATE agency_verification_requests
          SET agency_name = $1,
@@ -481,7 +486,7 @@ router.post("/request", async (req, res) => {
           frontDoc,
           backDoc,
           licenseDoc,
-          existingResult.rows[0].id,
+          latest.id,
         ]
       );
     } else {
@@ -541,6 +546,7 @@ router.post("/request", async (req, res) => {
       console.error("agency request rollback error:", rollbackError);
     }
 
+    if(error.status)return res.status(error.status).json({ok:false,message:error.message});
     console.error("agency request error:", error);
 
     return res.status(500).json({

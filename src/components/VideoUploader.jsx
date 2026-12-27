@@ -78,6 +78,8 @@ function createPoster(file) {
 }
 
 export default function VideoUploader({ video = null, onChange, disabled = false, persisted = false }) {
+  const [preview,setPreview]=useState(null);
+  useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.local);},[preview]);
   const inputRef = useRef(null);
   const [uploading, setUploading] = useState(false);
   const [progressText, setProgressText] = useState("");
@@ -171,6 +173,7 @@ export default function VideoUploader({ video = null, onChange, disabled = false
 
       if (video?.url && !persisted) await deleteAdVideo(video.url).catch(() => {});
       if (video?.posterUrl && !persisted) await deleteAdImage(video.posterUrl).catch(() => {});
+      setPreview({key:uploaded.key,local:URL.createObjectURL(file)});
       onChange?.({ ...uploaded, posterUrl });
       setUploadProgress(100);
       setUploadStage("ready");
@@ -212,7 +215,7 @@ export default function VideoUploader({ video = null, onChange, disabled = false
     <div className="fazajoo-video-uploader">
       {video?.url ? (
         <div className="fazajoo-video-uploader__ready">
-          <video controls preload="metadata" playsInline src={video.url} poster={ownerPoster || undefined} />
+          <video controls preload="metadata" playsInline src={preview && preview.key===video.key?preview.local:video.url} poster={ownerPoster || undefined} />
           <div className="fazajoo-video-uploader__meta">
             <strong>ویدئوی آگهی آماده است</strong>
             <span>

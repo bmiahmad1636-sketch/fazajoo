@@ -1,3 +1,5 @@
+const proofs=require("../services/agencyProofE2E05.cjs");
+const control=require("../services/enforcementE2E05.cjs");
 const {
   query,
 } = require("../db/pool");
@@ -50,12 +52,7 @@ function safeAdminUser(row) {
       row.business_license
     );
 
-  const hasAllDocuments =
-    Boolean(
-      nationalCardFront &&
-      nationalCardBack &&
-      businessLicense
-    );
+  const hasAllDocuments=proofs.proof(row.id,row).every(Boolean);
 
   return {
     id: row.id,
@@ -70,6 +67,7 @@ function safeAdminUser(row) {
     isActive: row.is_active,
     createdAt: row.created_at,
 
+    requestRevision:row.request_revision,
     agencyRequestId:
       row.agency_request_id ||
       null,
@@ -126,6 +124,7 @@ const ADMIN_USERS_SELECT = `
   u.created_at,
 
   avr.id AS agency_request_id,
+  avr.updated_at::text AS request_revision,
   avr.agency_name,
   avr.responsible_name,
   avr.city AS agency_city,
@@ -288,195 +287,35 @@ async function getAgencyDocument(
   }
 }
 
-async function approveAgent(
-  request,
-  response
-) {
-  try {
-    const {
-      id,
-    } = request.params;
-
-    const userResult =
-      await query(
-        `
-          UPDATE users
-          SET
-            account_type = 'agent',
-            agency_status = 'approved',
-            updated_at = NOW()
-          WHERE id = $1
-          RETURNING id
-        `,
-        [id]
-      );
-
-    if (
-      userResult.rowCount === 0
-    ) {
-      return response
-        .status(404)
-        .json({
-          ok: false,
-          message:
-            "کاربر پیدا نشد.",
-        });
-    }
-
-    await query(
-      `
-        UPDATE agency_verification_requests
-        SET
-          status = 'approved',
-          updated_at = NOW()
-        WHERE id = (
-          SELECT id
-          FROM agency_verification_requests
-          WHERE user_id = $1
-          ORDER BY created_at DESC
-          LIMIT 1
-        )
-      `,
-      [id]
-    );
-
-    const result =
-      await query(
-        `
-          SELECT
-            ${ADMIN_USERS_SELECT}
-          FROM users u
-          LEFT JOIN LATERAL (
-            SELECT *
-            FROM agency_verification_requests
-            WHERE user_id = u.id
-            ORDER BY created_at DESC
-            LIMIT 1
-          ) avr ON TRUE
-          WHERE u.id = $1
-        `,
-        [id]
-      );
-
-    return response.json({
-      ok: true,
-      message:
-        "مشاور با موفقیت تأیید شد.",
-      user:
-        safeAdminUser(
-          result.rows[0]
-        ),
-    });
-  } catch (error) {
-    console.error(
-      "Admin approve agent error:",
-      error
-    );
-
-    return response
-      .status(500)
-      .json({
-        ok: false,
-        message:
-          "تأیید مشاور انجام نشد.",
+function decideAgent(approve){
+  return async function(request,response){
+    try{
+      const {id}=request.params;
+      const user=await control.transaction(request.user.id,async query=>{
+        const target=(await query("SELECT * FROM users WHERE id=$1 FOR UPDATE",[id])).rows[0];
+        if(!target)control.fail(404,"کاربر پیدا نشد.");
+        if(target.system_role==="admin"||!target.is_active||target.agency_status!=="pending")
+          control.fail(409,"کاربر فعال در انتظار بررسی نیست.");
+        const last=(await query(`SELECT *,updated_at::text AS revision FROM agency_verification_requests WHERE user_id=$1
+          ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE`,[id])).rows[0];
+        if(last?.status!=="pending"||(request.body?.revision&&request.body.revision!==last.revision)||(request.body?.requestId && request.body.requestId!==last.id))
+          control.fail(409,"وضعیت درخواست تغییر کرده است. صفحه را تازه کنید.");
+        if(approve)await proofs.check(id,last);
+        const status=approve?"approved":"rejected";
+        await query("UPDATE agency_verification_requests SET status=$2,updated_at=now() WHERE id=$1",[last.id,status]);
+        await query("UPDATE users SET account_type=$2,agency_status=$3,updated_at=now() WHERE id=$1",[id,approve?"agent":"user",status]);
+        const updated=await query(`SELECT ${ADMIN_USERS_SELECT} FROM users u
+          JOIN agency_verification_requests avr ON avr.user_id=u.id AND avr.id=$2 WHERE u.id=$1`,[id,last.id]);
+        return safeAdminUser(updated.rows[0]);
       });
-  }
-}
-
-async function rejectAgent(
-  request,
-  response
-) {
-  try {
-    const {
-      id,
-    } = request.params;
-
-    const userResult =
-      await query(
-        `
-          UPDATE users
-          SET
-            account_type = 'user',
-            agency_status = 'rejected',
-            updated_at = NOW()
-          WHERE id = $1
-          RETURNING id
-        `,
-        [id]
-      );
-
-    if (
-      userResult.rowCount === 0
-    ) {
-      return response
-        .status(404)
-        .json({
-          ok: false,
-          message:
-            "کاربر پیدا نشد.",
-        });
+      return response.json({ok:true,message:approve?"مشاور با موفقیت تأیید شد.":"درخواست رد شد.",user});
+    }catch(error){
+      return response.status(error.status||500).json({ok:false,message:error.status?error.message:"ثبت تصمیم انجام نشد."});
     }
-
-    await query(
-      `
-        UPDATE agency_verification_requests
-        SET
-          status = 'rejected',
-          updated_at = NOW()
-        WHERE id = (
-          SELECT id
-          FROM agency_verification_requests
-          WHERE user_id = $1
-          ORDER BY created_at DESC
-          LIMIT 1
-        )
-      `,
-      [id]
-    );
-
-    const result =
-      await query(
-        `
-          SELECT
-            ${ADMIN_USERS_SELECT}
-          FROM users u
-          LEFT JOIN LATERAL (
-            SELECT *
-            FROM agency_verification_requests
-            WHERE user_id = u.id
-            ORDER BY created_at DESC
-            LIMIT 1
-          ) avr ON TRUE
-          WHERE u.id = $1
-        `,
-        [id]
-      );
-
-    return response.json({
-      ok: true,
-      message:
-        "درخواست مشاور رد شد.",
-      user:
-        safeAdminUser(
-          result.rows[0]
-        ),
-    });
-  } catch (error) {
-    console.error(
-      "Admin reject agent error:",
-      error
-    );
-
-    return response
-      .status(500)
-      .json({
-        ok: false,
-        message:
-          "رد درخواست انجام نشد.",
-      });
-  }
+  };
 }
+const approveAgent=decideAgent(true);
+const rejectAgent=decideAgent(false);
 
 module.exports = {
   getAgencyDocument,

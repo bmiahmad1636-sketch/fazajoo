@@ -236,7 +236,7 @@ function AgencyAccess({
 
         if (active) {
           const nextStatus = data.agencyStatus || "none";
-          setLiveAgencyStatus(nextStatus);
+          setLiveAgencyStatus(data.canComplete ? "needs_revision" : nextStatus);
 
           if (nextStatus !== (userProfile?.agencyStatus || "none")) {
             await initializeAuthSession().catch(() => {});

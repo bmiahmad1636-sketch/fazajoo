@@ -126,12 +126,18 @@ async function write(owner, prior, next, sql, args) {
   const old=names(prior || {},owner);
   const added=names(next || {},owner,true);
   const keys=[...new Set([...old,...added])].sort();
-  if (!prior && !keys.length) return pool.query(sql,args);
+  const newVideo=next?.media_items?.find(item=>item?.type==="video");
+  const oldVideo=prior?.media_items?.find(item=>item?.type==="video");
+  if (!prior && !keys.length && !newVideo) return pool.query(sql,args);
   return transaction(async c=>{
     if (prior) {
       const current=await c.query("SELECT 1 FROM spaces WHERE id=$1 AND xmin::text=$2 AND owner_id=$3 FOR UPDATE",
         [prior.id,prior.revision,owner]);
       if (!current.rowCount) throw Object.assign(new Error("آگهی تغییر کرده است. صفحه را تازه کنید."),{statusCode:409});
+    }
+    if(newVideo && (!oldVideo || oldVideo.key!==newVideo.key || oldVideo.url!==newVideo.url)){
+      const attached=await c.query("DELETE FROM video_drafts_e2e05 WHERE object_key=$1 AND owner=$2 RETURNING object_key",[newVideo.key,owner]);
+      if(!attached.rowCount||newVideo.status!=="ready") throw conflict();
     }
     for (const file of keys) {
       const row=await lock(c,owner,file);

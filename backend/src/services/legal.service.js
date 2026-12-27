@@ -1,5 +1,8 @@
+const dates=require("./legalDatesE2E05.cjs");
+const control=require("./enforcementE2E05.cjs");
 const crypto = require('crypto');
 const { query } = require('../db/pool');
+const defaultQuery=query;
 
 let ready;
 async function ensureLegalSchema() {
@@ -75,7 +78,7 @@ async function ensureLegalSchema() {
   return ready;
 }
 
-async function audit({adminId, caseId=null, action, targetType=null, targetId=null, metadata={}}) {
+async function audit({adminId, caseId=null, action, targetType=null, targetId=null, metadata={}}, query=defaultQuery) {
   await ensureLegalSchema();
   await query(`INSERT INTO legal_audit_log (id, case_id, admin_id, action, target_type, target_id, metadata) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb)`,
     [crypto.randomUUID(), caseId, adminId, action, targetType, targetId ? String(targetId) : null, JSON.stringify(metadata)]);
@@ -86,20 +89,22 @@ async function createCase(adminId, body) {
   await ensureLegalSchema();
   const id = crypto.randomUUID();
   const caseNumber = String(body.caseNumber||'').trim(); const authority = String(body.authority||'').trim(); const subject = String(body.subject||'').trim();
-  const orderDateJalali = String(body.orderDateJalali||'').trim();
+  let orderDateJalali = String(body.orderDateJalali||'').trim();
   if (!caseNumber || !authority || !subject) { const e=new Error('شماره پرونده، مرجع و موضوع الزامی است.'); e.status=400; throw e; }
-  if (orderDateJalali && !/^\d{4}\/\d{2}\/\d{2}$/.test(orderDateJalali)) { const e=new Error('تاریخ شمسی را به صورت ۱۴۰۵/۰۶/۰۸ وارد کنید.'); e.status=400; throw e; }
+  if(orderDateJalali)orderDateJalali=dates.day(orderDateJalali).label;
+  return control.transaction(adminId, async query=>{
   const r=await query(`INSERT INTO legal_cases (id,case_number,authority,order_date_jalali,subject,scope_text,order_document_ref,order_notes,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [id,caseNumber,authority,orderDateJalali||null,subject,String(body.scopeText||'').trim()||null,String(body.orderDocumentRef||'').trim()||null,String(body.orderNotes||'').trim()||null,adminId]);
-  await audit({adminId,caseId:id,action:'case_created',metadata:{caseNumber,authority}}); return r.rows[0];
+  await audit({adminId,caseId:id,action:'case_created',metadata:{caseNumber,authority}},query); return r.rows[0];
+  });
 }
-async function archiveCase(adminId,id){ await ensureLegalSchema(); const r=await query(`UPDATE legal_cases SET status='archived',updated_at=NOW() WHERE id=$1 RETURNING *`,[id]); if(!r.rows[0]){const e=new Error('پرونده پیدا نشد.');e.status=404;throw e;} await audit({adminId,caseId:id,action:'case_archived'}); return r.rows[0]; }
+async function archiveCase(adminId,id){ await ensureLegalSchema(); return control.transaction(adminId,async query=>{ await requireOpenCase(id,query); const r=await query(`UPDATE legal_cases SET status='archived',updated_at=NOW() WHERE id=$1 RETURNING *`,[id]); if(!r.rows[0]){const e=new Error('پرونده پیدا نشد.');e.status=404;throw e;} await audit({adminId,caseId:id,action:'case_archived'},query); return r.rows[0]; }); }
 async function listAudit(caseId){ await ensureLegalSchema(); const r=await query(`SELECT l.*,u.full_name AS admin_name,u.phone AS admin_phone FROM legal_audit_log l LEFT JOIN users u ON u.id=l.admin_id WHERE ($1::uuid IS NULL OR l.case_id=$1) ORDER BY l.created_at DESC LIMIT 2000`,[caseId||null]); return r.rows; }
 
 
-async function requireOpenCase(caseId){
+async function requireOpenCase(caseId,query=defaultQuery){
   await ensureLegalSchema();
-  const c=(await query(`SELECT * FROM legal_cases WHERE id=$1`,[caseId])).rows[0];
+  const c=(await query(`SELECT * FROM legal_cases WHERE id=$1 FOR UPDATE`,[caseId])).rows[0];
   if(!c){const e=new Error('ابتدا یک پرونده قضایی معتبر انتخاب کنید.');e.status=404;throw e;}
   if(c.status!=='open'){const e=new Error('پرونده انتخاب‌شده بایگانی شده است.');e.status=409;throw e;}
   return c;
@@ -110,38 +115,17 @@ async function applyAction(adminId, caseId, body){
   const action=String(body.action||''); const targetType=String(body.targetType||''); const targetId=String(body.targetId||'').trim();
   const allowed=new Set(['chat_readonly','chat_block','chat_unblock','global_chat_block','global_chat_unblock','legal_hold_on','legal_hold_off','user_suspend','user_restore','space_disable','space_enable','video_disable','video_enable']);
   if(!allowed.has(action)||!['chat','user','space','system'].includes(targetType)||!targetId){const e=new Error('عملیات یا هدف معتبر نیست.');e.status=400;throw e;}
-  await requireOpenCase(caseId);
-  if(action==='chat_readonly') await query(`UPDATE chats SET legal_mode='readonly' WHERE id=$1`,[targetId]);
-  if(action==='chat_block') await query(`UPDATE chats SET legal_mode='blocked' WHERE id=$1`,[targetId]);
-  if(action==='chat_unblock') await query(`UPDATE chats SET legal_mode='active' WHERE id=$1`,[targetId]);
-  if(action==='global_chat_block') await query(`UPDATE legal_system_settings SET global_chat_mode='blocked',updated_at=NOW() WHERE id=1`);
-  if(action==='global_chat_unblock') await query(`UPDATE legal_system_settings SET global_chat_mode='active',updated_at=NOW() WHERE id=1`);
-  if(action==='legal_hold_on') { if(targetType==='chat') await query(`UPDATE chats SET legal_hold=TRUE WHERE id=$1`,[targetId]); if(targetType==='space') await query(`UPDATE spaces SET legal_hold=TRUE WHERE id=$1`,[targetId]); }
-  if(action==='legal_hold_off') { if(targetType==='chat') await query(`UPDATE chats SET legal_hold=FALSE WHERE id=$1`,[targetId]); if(targetType==='space') await query(`UPDATE spaces SET legal_hold=FALSE WHERE id=$1`,[targetId]); }
-  if(action==='user_suspend') await query(`UPDATE users SET is_active=FALSE WHERE id=$1`,[targetId]);
-  if(action==='user_restore') await query(`UPDATE users SET is_active=TRUE WHERE id=$1`,[targetId]);
-  if(action==='space_disable') await query(`UPDATE spaces SET status='inactive', legal_hold=TRUE WHERE id=$1`,[targetId]);
-  if(action==='space_enable') await query(`UPDATE spaces SET status='active', legal_hold=FALSE WHERE id=$1`,[targetId]);
-  if(action==='video_disable'||action==='video_enable') {
-    const row=(await query(`SELECT media_items FROM spaces WHERE id=$1 LIMIT 1`,[targetId])).rows[0];
-    if(!row){const e=new Error('آگهی پیدا نشد.');e.status=404;throw e;}
-    const items=Array.isArray(row.media_items)?row.media_items:[]; const currentVideo=items.find(item=>item?.type==='video');
-    if(!currentVideo){const e=new Error('این آگهی ویدئو ندارد.');e.status=409;throw e;}
-    const currentStatus=String(currentVideo.status||'ready');
-    if(action==='video_disable' && currentStatus==='blocked'){const e=new Error('نمایش این ویدئو قبلاً متوقف شده است؛ دستور تکراری ثبت نمی‌شود.');e.status=409;throw e;}
-    if(action==='video_enable' && currentStatus!=='blocked'){const e=new Error('نمایش این ویدئو در حال حاضر متوقف نیست.');e.status=409;throw e;}
-    const status=action==='video_disable'?'blocked':'ready';
-    const now=new Date().toISOString();
-    const next=items.map(item=>item?.type!=='video'?item:{...item,status,legalActionAt:now,legalActionBy:adminId});
-    await query(`UPDATE spaces SET media_items=$2::jsonb,updated_at=NOW() WHERE id=$1`,[targetId,JSON.stringify(next)]);
-    await query(`INSERT INTO video_action_history(id,space_id,video_url,action_type,source,source_ref,previous_status,new_status,note,actor_id,video_snapshot)
-      VALUES($1,$2,$3,$4,'legal_case',$5,$6,$7,$8,$9,$10::jsonb)`,
-      [crypto.randomUUID(),targetId,currentVideo.url||null,action,caseId,currentStatus,status,String(body.note||'').trim(),adminId,JSON.stringify(currentVideo)]);
-  }
-  await query(`INSERT INTO legal_actions (id,case_id,action_type,target_type,target_id,details,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`,[crypto.randomUUID(),caseId,action,targetType,targetId,JSON.stringify({note:String(body.note||'').trim()}),adminId]);
-  await audit({adminId,caseId,action,targetType,targetId,metadata:{note:String(body.note||'').trim()}}); return {ok:true};
+  return control.transaction(adminId,async query=>{
+    const c=await requireOpenCase(caseId,query);
+    const note=String(body.note||'').trim().slice(0,1000);
+    const prior=body.releaseCaseId||null;
+    const result=await control.enforce(query,{actor:adminId,source:"legal",ref:c.id,action,kind:targetType,id:targetId,note,prior});
+    const metadata={note,releaseCaseId:prior,remaining:result.remaining};
+    await query(`INSERT INTO legal_actions (id,case_id,action_type,target_type,target_id,details,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`,[crypto.randomUUID(),caseId,action,targetType,targetId,JSON.stringify(metadata),adminId]);
+    await audit({adminId,caseId,action,targetType,targetId,metadata},query);
+    return {ok:true,remaining:result.remaining};
+  });
 }
-
 
 async function getVideoEvidenceDownload(adminId, caseId, spaceId){
   await requireOpenCase(caseId);
@@ -160,6 +144,7 @@ async function getVideoEvidenceDownload(adminId, caseId, spaceId){
     const parts=parsed.pathname.slice(pos+marker.length).split('/').filter(Boolean).map(decodeURIComponent);
     if(parts.length!==2)throw new Error('bad-url');
     [userId,filename]=parts;
+    if(userId!==row.owner_id||filename.includes("/")||filename.includes("..")||(video.key&&video.key!==`ad-videos/${userId}/${filename}`))throw Error("bad-video");
   }catch{
     const e=new Error('مسیر فایل اصلی ویدئو معتبر نیست.');e.status=409;throw e;
   }
@@ -178,17 +163,17 @@ async function exportUserData(adminId, caseId, userId, from, to, scope='both'){
 
   // Judicial exports must always have an explicit, valid time window.
   if(!from || !to){const e=new Error('برای خروجی قضایی، بازه «از تاریخ» و «تا تاریخ» الزامی است.');e.status=400;throw e;}
-  const fromDate=new Date(from),toDate=new Date(to);
-  if(Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())){const e=new Error('بازه زمانی خروجی معتبر نیست.');e.status=400;throw e;}
-  if(fromDate>toDate){const e=new Error('«از تاریخ» نمی‌تواند بعد از «تا تاریخ» باشد.');e.status=400;throw e;}
-
+  const filters=dates.windowFor(from,to);
+  ({from,to}=filters);
+  const endComparison=filters.toExclusive?"<":"<=";
+  if(!["messages","spaces","both"].includes(scope))control.fail(400,"دامنه خروجی معتبر نیست.");
   const messages=scope==='spaces'?[]:(await query(`SELECT m.id,m.chat_id,m.sender_id,m.text,m.created_at,m.read_at,COALESCE(c.space_id,c.original_space_id) AS space_id,c.owner_id,c.requester_id,c.chat_type
     FROM messages m JOIN chats c ON c.id=m.chat_id
-    WHERE (c.owner_id=$1 OR c.requester_id=$1) AND m.created_at >= $2::timestamptz AND m.created_at <= $3::timestamptz
+    WHERE (c.owner_id=$1 OR c.requester_id=$1) AND m.created_at >= $2::timestamptz AND m.created_at ${endComparison} $3::timestamptz
     ORDER BY m.created_at ASC`,[userId,from,to])).rows;
 
   const spaceRows=scope==='messages'?[]:(await query(`SELECT to_jsonb(s) AS raw FROM spaces s
-    WHERE s.owner_id=$1 AND s.created_at >= $2::timestamptz AND s.created_at <= $3::timestamptz
+    WHERE s.owner_id=$1 AND s.created_at >= $2::timestamptz AND s.created_at ${endComparison} $3::timestamptz
     ORDER BY s.created_at ASC`,[userId,from,to])).rows;
 
   const imageKeys=new Set(['image','imageurl','image_url','images','image_urls','imageurls','gallery','photos','photo_urls','photourls','main_image','mainimage','main_image_url','mainimageurl']);
@@ -211,16 +196,16 @@ async function exportUserData(adminId, caseId, userId, from, to, scope='both'){
       FROM video_action_history vah
       JOIN spaces s ON s.id=vah.space_id
       LEFT JOIN users u ON u.id=vah.actor_id
-      WHERE s.owner_id=$1 AND vah.created_at >= $2::timestamptz AND vah.created_at <= $3::timestamptz
+      WHERE s.owner_id=$1 AND vah.created_at >= $2::timestamptz AND vah.created_at ${endComparison} $3::timestamptz
       ORDER BY vah.created_at ASC`,[userId,from,to])).rows;
   }
 
-  const evidence={exportVersion:4,generatedAt:new Date().toISOString(),caseId,case:caseRow,user,filters:{from,to,scope},spaces,videoHistory,messages};
+  const evidence={exportVersion:4,generatedAt:new Date().toISOString(),caseId,case:caseRow,user,filters:{...filters,scope},spaces,videoHistory,messages};
   const evidenceText=JSON.stringify(evidence,null,2);
   const sha256=crypto.createHash('sha256').update(evidenceText,'utf8').digest('hex');
   const payload={...evidence,integrity:{algorithm:'SHA-256',sha256,scope:'evidence payload without integrity field'}};
   const text=JSON.stringify(payload,null,2);
-  await audit({adminId,caseId,action:'user_data_export',targetType:'user',targetId:userId,metadata:{from,to,sha256,messageCount:messages.length,spaceCount:spaces.length,videoHistoryCount:videoHistory.length}});
+  await audit({adminId,caseId,action:'user_data_export',targetType:'user',targetId:userId,metadata:{...filters,scope,sha256,messageCount:messages.length,spaceCount:spaces.length,videoHistoryCount:videoHistory.length}});
   return {text,sha256};
 }
 
@@ -246,9 +231,9 @@ async function lookupByPhone(adminId, caseId, phone){
   await requireOpenCase(caseId);
   const normalized=normalizePhone(phone);
   if(!/^09\d{9}$/.test(normalized)){const e=new Error('شماره موبایل معتبر وارد کنید.');e.status=400;throw e;}
-  const user=(await query(`SELECT id,phone,full_name,account_type,agency_status,is_active FROM users WHERE regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=$1 LIMIT 1`,[normalized])).rows[0];
+  const user=(await query(`SELECT id,phone,full_name,account_type,system_role,agency_status,is_active FROM users WHERE regexp_replace(COALESCE(phone,''),'[^0-9]','','g')=$1 LIMIT 1`,[normalized])).rows[0];
   if(!user){const e=new Error('کاربری با این شماره موبایل پیدا نشد.');e.status=404;throw e;}
-  const chats=(await query(`SELECT c.id,COALESCE(c.space_id,c.original_space_id) AS space_id,c.chat_type,c.legal_mode,COALESCE(s.title,c.deleted_space_title) AS space_title, GREATEST(MAX(m.created_at),c.created_at) AS last_activity FROM chats c LEFT JOIN spaces s ON s.id=c.space_id LEFT JOIN messages m ON m.chat_id=c.id WHERE c.owner_id=$1 OR c.requester_id=$1 GROUP BY c.id,s.title ORDER BY last_activity DESC NULLS LAST LIMIT 100`,[user.id])).rows;
+  const chats=(await query(`SELECT c.id,COALESCE(c.space_id,c.original_space_id) AS space_id,c.chat_type,c.legal_mode,c.legal_hold,COALESCE(s.title,c.deleted_space_title) AS space_title, GREATEST(MAX(m.created_at),c.created_at) AS last_activity FROM chats c LEFT JOIN spaces s ON s.id=c.space_id LEFT JOIN messages m ON m.chat_id=c.id WHERE c.owner_id=$1 OR c.requester_id=$1 GROUP BY c.id,s.title ORDER BY last_activity DESC NULLS LAST LIMIT 100`,[user.id])).rows;
   const spaces=(await query(`SELECT id,title,city,status,listing_type FROM spaces WHERE owner_id=$1 ORDER BY created_at DESC LIMIT 100`,[user.id])).rows;
   await audit({adminId,caseId,action:'legal_target_lookup',targetType:'user',targetId:user.id,metadata:{phone:normalized}});
   return {user,chats,spaces};

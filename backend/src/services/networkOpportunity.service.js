@@ -299,6 +299,8 @@ async function getApprovedAgentNetworkCredits() {
   const result = await pool.query(`
     SELECT
       u.id AS user_id,
+      (SELECT json_agg(g) FROM (SELECT request_id,actor,reason,amount,before_balance,after_balance,created_at
+        FROM credit_grants_e2e05 WHERE agent=u.id ORDER BY created_at DESC LIMIT 10) g) AS grants,
       COALESCE(c.free_remaining, 10) AS free_remaining,
       COALESCE(c.paid_remaining, 0) AS paid_remaining,
       COALESCE(x.unlock_count, 0) AS unlock_count,
@@ -328,13 +330,19 @@ async function getApprovedAgentNetworkCredits() {
     unlockCount: Number(row.unlock_count || 0),
     paidUnlockCount: Number(row.paid_count || 0),
     linkedUnlockCount: Number(row.live_count || 0),
+    grants:row.grants||[],
   }));
 }
 
-async function grantPaidNetworkCredits(userId, amount) {
+async function grantPaidNetworkCredits(userId, amount, actor, reason, requestId) {
   await ensureNetworkOpportunitySchema();
 
-  const parsedAmount = Number(amount);
+  const {fail}=require("./enforcementE2E05.cjs");
+  if(!actor||typeof requestId!=="string"||!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId)||
+     typeof reason!=="string"||reason.trim().length<3||reason.trim().length>500)
+    fail(400,"شناسه و علت شارژ لازم است.");
+  reason=reason.trim();
+  const parsedAmount = typeof amount==="number"?amount:NaN;
   if (!Number.isInteger(parsedAmount) || parsedAmount < 1 || parsedAmount > 10000) {
     const error = new Error("تعداد سهمیه باید عددی بین ۱ تا ۱۰۰۰۰ باشد.");
     error.status = 400;
@@ -344,10 +352,14 @@ async function grantPaidNetworkCredits(userId, amount) {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await assertApprovedAgent(client, userId);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended(lower($1),505))",[requestId]);
+    const old=(await client.query("SELECT * FROM credit_grants_e2e05 WHERE request_id=$1",[requestId])).rows[0];
+    if(old && (old.agent!==userId||old.actor!==actor||old.amount!==parsedAmount||old.reason!==reason))
+      fail(409,"شناسه شارژ تکراری با اطلاعات متفاوت است.");
+    await assertApprovedAgent(client, userId, true);
     await ensureCreditRow(client, userId);
 
-    const result = await client.query(
+    const result = old?await client.query("SELECT free_remaining,paid_remaining FROM agency_network_credits WHERE user_id=$1",[userId]):await client.query(
       `UPDATE agency_network_credits
        SET paid_remaining=paid_remaining+$2, updated_at=NOW()
        WHERE user_id=$1
@@ -355,9 +367,13 @@ async function grantPaidNetworkCredits(userId, amount) {
       [userId, parsedAmount]
     );
 
-    await client.query("COMMIT");
     const row = result.rows[0];
+    if(!old)await client.query(`INSERT INTO credit_grants_e2e05(request_id,actor,agent,reason,amount,before_balance,after_balance)
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,[requestId,actor,userId,reason,parsedAmount,Number(row.paid_remaining)-parsedAmount,row.paid_remaining]);
+    const grants=(await client.query("SELECT * FROM credit_grants_e2e05 WHERE agent=$1 ORDER BY created_at DESC,request_id LIMIT 10",[userId])).rows;
+    await client.query("COMMIT");
     return {
+      grants,replayed:Boolean(old),
       freeRemaining: Number(row.free_remaining || 0),
       paidRemaining: Number(row.paid_remaining || 0),
       totalRemaining: Number(row.free_remaining || 0) + Number(row.paid_remaining || 0),

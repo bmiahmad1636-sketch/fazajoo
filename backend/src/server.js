@@ -270,7 +270,7 @@ io.on(
 );
 
 
-require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(() => server.listen(
+require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(()=>require("./services/enforcementE2E05.cjs").ready()).then(() => server.listen(
   env.PORT,
   env.HOST,
   () => {

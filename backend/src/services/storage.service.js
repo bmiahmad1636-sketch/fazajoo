@@ -454,7 +454,7 @@ async function uploadAdVideo({ body, mimeType, originalName, userId, size, onPro
       Body: uploadBody,
       ContentType: mimeType,
       ContentLength: size,
-      CacheControl: "public, max-age=31536000, immutable",
+      CacheControl: "private, no-store",
     }));
     return { key };
   } catch (error) {
@@ -733,6 +733,7 @@ module.exports = {
   uploadAdImage,
   getAdImage,
   deleteAdImage,
+  keyFromAdVideoApiUrl,
   uploadAdVideo,
   getAdVideo,
   deleteAdVideo,

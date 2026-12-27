@@ -1,3 +1,4 @@
+const control=require("./enforcementE2E05.cjs");
 const crypto = require("crypto");
 const { query } = require("../db/pool");
 
@@ -259,6 +260,8 @@ async function listReports(status) {
     `SELECT
        r.id,r.reporter_id,r.reported_user_id,r.target_type,r.target_id,r.reason,r.details,r.status,
        r.resolution_note,r.created_at,r.updated_at,
+       ARRAY(SELECT domain FROM enforcement_e2e05 e
+         WHERE e.source='report' AND e.source_ref=r.id::text||'/restriction') AS active_domains,
        reporter.full_name AS reporter_name,
        reporter.phone AS reporter_phone,
        reported.full_name AS reported_name,
@@ -302,48 +305,14 @@ async function updateReport(id, { status, note, adminId }) {
     const e = new Error("وضعیت گزارش معتبر نیست."); e.status = 400; throw e;
   }
 
-  const core = await query(
-    `UPDATE abuse_reports
-     SET status=$2,
-         updated_at=NOW()
-     WHERE id=$1
-     RETURNING id,status,resolution_note,reviewed_at,updated_at`,
-    [id, status]
-  );
-
-  if (!core.rowCount) {
-    const e = new Error("گزارش پیدا نشد."); e.status = 404; throw e;
-  }
-
-  try {
-    let reviewerId = null;
-    if (adminId) {
-      const admin = await query(`SELECT id FROM users WHERE id=$1 LIMIT 1`, [adminId]);
-      reviewerId = admin.rows[0]?.id || null;
-    }
-
-    await query(
-      `UPDATE abuse_reports
-       SET resolution_note=$2,
-           reviewed_by=$3,
-           reviewed_at=CASE
-             WHEN $4='new' THEN NULL
-             ELSE COALESCE(reviewed_at, NOW())
-           END,
-           updated_at=NOW()
-       WHERE id=$1`,
-      [id, String(note || "").trim().slice(0, 1000) || null, reviewerId, status]
-    );
-  } catch (metadataError) {
-    console.warn("Admin report metadata update warning:", metadataError.message);
-  }
-
-  const final = await query(
-    `SELECT id,status,resolution_note,reviewed_at,updated_at
-     FROM abuse_reports WHERE id=$1 LIMIT 1`,
-    [id]
-  );
-  return final.rows[0] || core.rows[0];
+  return control.transaction(adminId,async query=>{
+    const changed=await query(`UPDATE abuse_reports SET status=$2::varchar, resolution_note=$3,
+      reviewed_by=$4,reviewed_at=CASE WHEN $2::varchar='new' THEN NULL ELSE COALESCE(reviewed_at,now()) END,
+      updated_at=now() WHERE id=$1 RETURNING id,status,resolution_note,reviewed_at,updated_at`,
+      [id,status,String(note||'').trim().slice(0,1000)||null,adminId]);
+    if(!changed.rowCount)control.fail(404,'گزارش پیدا نشد.');
+    return changed.rows[0];
+  });
 }
 
 async function getAdminReportChat(reportId) {
@@ -419,6 +388,7 @@ async function getAdminReportChat(reportId) {
 
 async function applyAdminAction(reportId, { action, note, adminId }) {
   await ensureTrustSafetySchema();
+  await require("./legal.service").ensureLegalSchema();
   const allowed = new Set([
     "warning",
     "chat_restrict",
@@ -441,11 +411,12 @@ async function applyAdminAction(reportId, { action, note, adminId }) {
     const e = new Error("برای ثبت اقدام، توضیح کوتاهی وارد کنید."); e.status = 400; throw e;
   }
 
+  return control.transaction(adminId, async query=>{
   const rr = await query(
     `SELECT r.*, u.system_role AS reported_system_role
      FROM abuse_reports r
      LEFT JOIN users u ON u.id=r.reported_user_id
-     WHERE r.id=$1 LIMIT 1`,
+     WHERE r.id=$1 LIMIT 1 FOR UPDATE OF r`,
     [reportId]
   );
   const report = rr.rows[0];
@@ -454,6 +425,19 @@ async function applyAdminAction(reportId, { action, note, adminId }) {
   }
 
   const targetUserId = report.reported_user_id || null;
+  if(report.target_type==="user" && targetUserId && targetUserId!==report.target_id)
+    control.fail(409,"کاربر هدف با گزارش تطابق ندارد.");
+  if(report.target_type==="chat" && !["refer_legal"].includes(action)){
+    const c=(await query("SELECT owner_id,requester_id FROM chats WHERE id=$1 FOR UPDATE",[report.target_id])).rows[0];
+    if(!c)control.fail(404,"گفتگو پیدا نشد.");
+    if(![c.owner_id,c.requester_id].includes(report.reporter_id) ||
+       (targetUserId && (targetUserId===report.reporter_id||![c.owner_id,c.requester_id].includes(targetUserId))))
+      control.fail(409,"طرفین گزارش با گفتگو تطابق ندارند.");
+  }
+  if(report.target_type==="listing" && ["user_suspend","warning","pair_block"].includes(action)){
+    const s=await query("SELECT 1 FROM spaces WHERE id=$1 AND owner_id=$2 FOR UPDATE",[report.target_id,targetUserId]);
+    if(!s.rowCount)control.fail(409,"مالک گزارش تطابق ندارد.");
+  }
   const targetChatId = report.target_type === "chat" ? report.target_id : null;
 
   if (["warning", "user_suspend", "user_restore"].includes(action) && !targetUserId) {
@@ -505,46 +489,27 @@ async function applyAdminAction(reportId, { action, note, adminId }) {
     );
   }
 
+  const decision=await control.moderate(query,{actor:adminId,action,report:reportId,owner:targetUserId,other:report.reporter_id,space:report.target_id,chat:targetChatId,note:cleanNote,reason:report.reason});
   if (action === "chat_restrict" || action === "chat_restore") {
-    const mode = action === "chat_restrict" ? "blocked" : "active";
-    const changed = await query(
-      `UPDATE chats
-       SET moderation_mode=$2, updated_at=NOW()
-       WHERE id=$1
-       RETURNING id, owner_id, requester_id`,
-      [targetChatId, mode]
-    );
-    if (!changed.rowCount) {
-      const e = new Error("گفتگوی گزارش‌شده پیدا نشد."); e.status = 404; throw e;
-    }
-
-    const changedChat = changed.rows[0];
+    const changedChat=decision.row;
     const noticeType = action === "chat_restrict" ? "chat_restricted" : "chat_restored";
     const ownerOtherLabel = await getMaskedUserLabel(changedChat.requester_id);
     const requesterOtherLabel = await getMaskedUserLabel(changedChat.owner_id);
 
     const ownerMessage = action === "chat_restrict"
       ? `ارسال پیام در گفتگوی شما با ${ownerOtherLabel} توسط مدیریت فضاجو موقتاً محدود شد. این محدودیت فقط همین گفتگو را شامل می‌شود.`
-      : `محدودیت مدیریتی گفتگوی شما با ${ownerOtherLabel} برداشته شد و امکان ارسال پیام در این گفتگو دوباره فعال است.`;
+      : `محدودیت مدیریتی گفتگوی شما با ${ownerOtherLabel} برداشته شد و سایر دستورها همچنان معتبرند.`;
 
     const requesterMessage = action === "chat_restrict"
       ? `ارسال پیام در گفتگوی شما با ${requesterOtherLabel} توسط مدیریت فضاجو موقتاً محدود شد. این محدودیت فقط همین گفتگو را شامل می‌شود.`
-      : `محدودیت مدیریتی گفتگوی شما با ${requesterOtherLabel} برداشته شد و امکان ارسال پیام در این گفتگو دوباره فعال است.`;
+      : `محدودیت مدیریتی گفتگوی شما با ${requesterOtherLabel} برداشته شد و سایر دستورها همچنان معتبرند.`;
 
     await addSystemNotice(changedChat.owner_id, noticeType, ownerMessage);
     await addSystemNotice(changedChat.requester_id, noticeType, requesterMessage);
   }
 
   if (action === "pair_block" || action === "pair_unblock") {
-    const [a, b] = orderedPair(report.reporter_id, targetUserId);
     if (action === "pair_block") {
-      await query(
-        `INSERT INTO moderation_pair_blocks (user_a,user_b,report_id,reason,created_by)
-         VALUES ($1,$2,$3,$4,$5)
-         ON CONFLICT (user_a,user_b)
-         DO UPDATE SET report_id=EXCLUDED.report_id,reason=EXCLUDED.reason,created_by=EXCLUDED.created_by,created_at=NOW()`,
-        [a, b, reportId, cleanNote, adminId]
-      );
       const reporterOtherLabel = await getMaskedUserLabel(targetUserId);
       const targetOtherLabel = await getMaskedUserLabel(report.reporter_id);
       await addSystemNotice(
@@ -558,50 +523,20 @@ async function applyAdminAction(reportId, { action, note, adminId }) {
         `ارتباط حساب شما با ${targetOtherLabel} به تصمیم مدیریت فضاجو موقتاً محدود شد. در حال حاضر امکان شروع یا ادامه گفتگو بین این دو حساب وجود ندارد.`
       );
     } else {
-      await query(`DELETE FROM moderation_pair_blocks WHERE user_a=$1 AND user_b=$2`, [a, b]);
+
       const reporterOtherLabel = await getMaskedUserLabel(targetUserId);
       const targetOtherLabel = await getMaskedUserLabel(report.reporter_id);
       await addSystemNotice(
         report.reporter_id,
         "pair_unblocked",
-        `محدودیت ارتباط مدیریتی حساب شما با ${reporterOtherLabel} برداشته شد و امکان گفتگو دوباره فعال است.`
+        `محدودیت ارتباط مدیریتی حساب شما با ${reporterOtherLabel} برداشته شد و سایر محدودیت‌ها همچنان معتبرند.`
       );
       await addSystemNotice(
         targetUserId,
         "pair_unblocked",
-        `محدودیت ارتباط مدیریتی حساب شما با ${targetOtherLabel} برداشته شد و امکان گفتگو دوباره فعال است.`
+        `محدودیت ارتباط مدیریتی حساب شما با ${targetOtherLabel} برداشته شد و سایر محدودیت‌ها همچنان معتبرند.`
       );
     }
-  }
-
-  if (action === "user_suspend") {
-    await query(`UPDATE users SET is_active=FALSE, auth_version=COALESCE(auth_version,1)+1 WHERE id=$1`, [targetUserId]);
-  }
-  if (action === "user_restore") {
-    await query(`UPDATE users SET is_active=TRUE, auth_version=COALESCE(auth_version,1)+1 WHERE id=$1`, [targetUserId]);
-  }
-
-  if (action === "listing_disable" || action === "listing_enable") {
-    const status = action === "listing_disable" ? "inactive" : "active";
-    const changed = await query(`UPDATE spaces SET status=$2, updated_at=NOW() WHERE id=$1 RETURNING id`, [report.target_id, status]);
-    if (!changed.rowCount) {
-      const e = new Error("آگهی گزارش‌شده پیدا نشد."); e.status = 404; throw e;
-    }
-  }
-
-  if (action === "video_disable" || action === "video_enable") {
-    const row = (await query(`SELECT media_items FROM spaces WHERE id=$1 LIMIT 1`, [report.target_id])).rows[0];
-    if (!row) { const e = new Error("آگهی گزارش‌شده پیدا نشد."); e.status = 404; throw e; }
-    const items = Array.isArray(row.media_items) ? row.media_items : [];
-    const wantedStatus = action === "video_disable" ? "blocked" : "ready";
-    let found = false;
-    const next = items.map((item) => {
-      if (item?.type !== "video") return item;
-      found = true;
-      return { ...item, status: wantedStatus, moderatedAt: new Date().toISOString(), moderatedBy: adminId };
-    });
-    if (!found) { const e = new Error("این آگهی ویدئویی برای مدیریت ندارد."); e.status = 409; throw e; }
-    await query(`UPDATE spaces SET media_items=$2::jsonb,updated_at=NOW() WHERE id=$1`, [report.target_id, JSON.stringify(next)]);
   }
 
   const actionId = crypto.randomUUID();
@@ -631,12 +566,13 @@ async function applyAdminAction(reportId, { action, note, adminId }) {
 
   return {
     id: actionId,
-    actionType: action,
+    actionType: action, remaining:decision.remaining,
     reportId,
     targetUserId,
     targetChatId,
     note: cleanNote,
   };
+  });
 }
 
 async function getMyNotices(userId) {

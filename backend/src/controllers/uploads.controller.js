@@ -317,6 +317,7 @@ async function uploadAdVideo(request, response) {
       size: request.file.size,
       onProgress: tracking ? (bytes) => videoProgress.update(uploadId, userId, bytes) : undefined,
     });
+    await query("INSERT INTO video_drafts_e2e05(object_key,owner) VALUES($1,$2)",[result.key,userId]);
     if (tracking) videoProgress.finish(uploadId, userId);
 
     return response.status(201).json({
@@ -352,15 +353,17 @@ function getAdVideoProgress(request, response) {
 async function getAdVideo(request, response) {
   try {
     const key = `ad-videos/${request.params.userId}/${request.params.filename}`;
+    response.setHeader("Cache-Control", "private, no-store");
     const linked = await query(
-      `SELECT s.status AS space_status, item->>'status' AS video_status
-       FROM spaces s, jsonb_array_elements(COALESCE(s.media_items,'[]'::jsonb)) item
-       WHERE item->>'type'='video' AND item->>'key'=$1
-       LIMIT 1`,
-      [key]
+      `SELECT bool_or(s.status IN ('active','rented') AND u.is_active IS TRUE AND item->>'status'='ready') AS visible,
+         bool_or(item->>'status'='blocked') AS blocked
+       FROM spaces s JOIN users u ON u.id=s.owner_id
+       CROSS JOIN LATERAL jsonb_array_elements(COALESCE(s.media_items,'[]'::jsonb)) item
+       WHERE item->>'type'='video' AND item->>'key'=$1 AND s.owner_id::text=$2`,
+      [key, request.params.userId]
     );
     const link = linked.rows[0];
-    if (link && (link.space_status === "inactive" || link.video_status === "blocked")) {
+    if (!link?.visible || link.blocked) {
       return response.status(404).json({ ok: false, message: "ویدئو در دسترس نیست." });
     }
     const result = await storage.getAdVideo({
@@ -371,7 +374,7 @@ async function getAdVideo(request, response) {
     response.setHeader("Content-Type", result.ContentType || "video/mp4");
     response.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     response.setHeader("Accept-Ranges", "bytes");
-    response.setHeader("Cache-Control", result.CacheControl || "public, max-age=31536000, immutable");
+
     if (result.ContentRange) {
       response.status(206);
       response.setHeader("Content-Range", result.ContentRange);
@@ -390,19 +393,10 @@ async function deleteAdVideo(request, response) {
   try {
     const url = request.body?.url;
     if (!url || typeof url !== "string") return response.status(400).json({ ok: false, message: "آدرس ویدئو ارسال نشده است." });
-    const protectedMedia = await query(
-      `SELECT id FROM spaces
-       WHERE owner_id=$1 AND (legal_hold=TRUE OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(media_items,'[]'::jsonb)) x WHERE x->>'type'='video' AND x->>'url'=$2 AND x->>'status'='blocked'))
-         AND EXISTS (
-           SELECT 1 FROM jsonb_array_elements(COALESCE(media_items,'[]'::jsonb)) item
-           WHERE item->>'type'='video' AND item->>'url'=$2
-         )
-       LIMIT 1`,
-      [request.user.id, url]
-    );
-    if (protectedMedia.rowCount) {
-      return response.status(423).json({ ok: false, message: "این ویدئو تحت حفاظت حقوقی است و قابل حذف نیست." });
-    }
+    // A draft is consumed atomically on attachment. Only its uploader can discard it.
+    const key=storage.keyFromAdVideoApiUrl(url);
+    const draft=await query("DELETE FROM video_drafts_e2e05 WHERE object_key=$1 AND owner=$2 RETURNING object_key",[key,request.user.id]);
+    if (!draft.rowCount) return response.status(423).json({ok:false,message:"فقط پیش‌نویس شخصی قابل حذف است."});
     const result = await storage.deleteAdVideo({ url, userId: request.user.id });
     return response.json({ ok: true, ...result });
   } catch (error) {
