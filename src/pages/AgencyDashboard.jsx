@@ -11,6 +11,7 @@ import { useAgencyNetwork } from "../services/useAgencyNetworkME08.js";
 import { buildAgencyDashboardME04 } from "../utils/agencyMatchME04.js";
 import { AgencyShell, AgencyPager, AgencySpace, AgencyScore, AgencyReasons, agencyPage } from "./AgencyWorkspaceAG01.jsx";
 import "./AgencyWorkspaceAG01.css";
+import { getAuthToken } from "../services/authService";
 import { API_BASE_URL } from "../config/api";
 
 const TAB_CONFIG = {
@@ -56,10 +57,6 @@ function faNumber(value) {
 
 function getApiBase() {
   return API_BASE_URL;
-}
-
-function getAuthToken() {
-  return localStorage.getItem("fazajoo_auth_token") || "";
 }
 
 function Alternatives({candidates,office,activeTab}) {

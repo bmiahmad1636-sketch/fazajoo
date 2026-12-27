@@ -495,12 +495,12 @@ async function changePassword(
       );
 
     if (!currentMatches) {
-      return response
-        .status(401)
-        .json({
-          ok: false,
-          message: "رمز عبور فعلی صحیح نیست.",
-        });
+      // The session is valid. Only the submitted current password failed.
+      return response.status(400).json({
+        ok: false,
+        code: "CURRENT_PASSWORD_INCORRECT",
+        message: "رمز عبور فعلی صحیح نیست.",
+      });
     }
 
     const sameAsCurrent =

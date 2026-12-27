@@ -134,10 +134,15 @@ async function requireAuth(
     next();
 
   } catch (error) {
-    console.error(
-      "Authentication error:",
-      error.message
-    );
+    // A lookup outage cannot authenticate a request or prove revocation.
+    if (!["JsonWebTokenError", "TokenExpiredError", "NotBeforeError"].includes(error?.name)) {
+      console.error("Session check unavailable", error?.code || error?.name);
+      return response.status(503).json({
+        ok: false,
+        code: "SESSION_CHECK_UNAVAILABLE",
+        message: "بررسی نشست موقتاً ممکن نیست. لطفاً دوباره تلاش کنید.",
+      });
+    }
 
     return response
       .status(401)

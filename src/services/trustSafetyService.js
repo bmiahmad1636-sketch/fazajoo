@@ -19,7 +19,19 @@ async function request(path, options = {}) {
 }
 
 export const createAbuseReport = (payload) => request("/trust/reports", { method: "POST", body: JSON.stringify(payload) });
-export const getBlockedUsers = () => request("/trust/blocks").then((x) => x.users || []);
+export async function getBlockedUsers() {
+  const { users } = await request("/trust/blocks");
+  if (!Array.isArray(users)) throw new Error("فهرست مسدودشده‌ها دریافت نشد.");
+  return users.map((item) => {
+    // The list endpoint identifies the blocked account as id.
+    const userId = item?.id ?? item?.userId;
+    if (typeof userId !== "string" || !userId.trim() ||
+        (item.userId != null && item.userId !== userId)) {
+      throw new Error("شناسه حساب مسدودشده معتبر نیست.");
+    }
+    return { ...item, userId };
+  });
+}
 export const getBlockStatus = (userId) => request(`/trust/blocks/${encodeURIComponent(userId)}`);
 export const blockUser = (userId) => request("/trust/blocks", { method: "POST", body: JSON.stringify({ userId }) });
 export const unblockUser = (userId) => request(`/trust/blocks/${encodeURIComponent(userId)}`, { method: "DELETE" });

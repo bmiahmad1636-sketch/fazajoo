@@ -11,8 +11,15 @@ const AUTH_EMAIL_DOMAIN =
 const authListeners =
   new Set();
 
-let currentSessionUser =
-  null;
+// Only a login response or a verified /me response can supply an identity.
+// A token observed in another tab needs verification before this tab uses it.
+let authSnapshot = { user: null, phase: "checking" };
+let verifiedToken = "";
+let verification = 0;
+
+export function getAuthSnapshot() {
+  return authSnapshot;
+}
 
 
 // ======================================================
@@ -131,45 +138,24 @@ function getStoredToken() {
 }
 
 
-function getStoredUser() {
-  try {
-    const raw =
-      localStorage.getItem(
-        USER_STORAGE_KEY
-      );
-
-    return raw
-      ? JSON.parse(raw)
-      : null;
-  } catch {
-    return null;
+function checkUnchangedToken(expected) {
+  if (getStoredToken() !== expected) {
+    throw new Error("حساب فعال تغییر کرده است. دوباره تلاش کنید.");
   }
 }
 
-
-function saveSession(
-  token,
-  user
-) {
+function saveSession(token, user) {
+  if (!token || !user?.uid) throw new Error("پاسخ ورود از سرور کامل نیست.");
   try {
-    if (token) {
-      localStorage.setItem(
-        TOKEN_STORAGE_KEY,
-        token
-      );
-    }
-
-    if (user) {
-      localStorage.setItem(
-        USER_STORAGE_KEY,
-        JSON.stringify(user)
-      );
-    }
-  } catch (error) {
-    console.warn(
-      "Local auth storage warning:",
-      error
-    );
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } catch {
+    throw new Error("ذخیرهٔ نشست ممکن نشد. تنظیمات مرورگر را بررسی کنید.");
+  }
+  // Other tabs validate the token themselves. The legacy profile is never read for auth.
+  try {
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    console.warn("Local profile cache is unavailable.");
   }
 }
 
@@ -205,11 +191,10 @@ export function invalidateRejectedSession(requestToken) {
 // Auth listeners
 // ======================================================
 
-function notifyAuthListeners(
-  user
-) {
-  currentSessionUser =
-    user;
+function notifyAuthListeners(user, phase = "ready", token = "") {
+  ++verification;
+  verifiedToken = user ? token : "";
+  authSnapshot = { user, phase };
 
   for (
     const listener
@@ -243,15 +228,11 @@ export function subscribeToAuth(
 
 
 export function getCurrentSessionUser() {
-  return (
-    currentSessionUser ||
-    getStoredUser()
-  );
+  return getAuthToken() ? authSnapshot.user : null;
 }
 
-
 export function getAuthToken() {
-  return getStoredToken();
+  return verifiedToken && verifiedToken === getStoredToken() ? verifiedToken : "";
 }
 
 
@@ -368,6 +349,13 @@ async function apiRequest(
     );
   }
 
+  // Only a request carrying our current bearer token may revoke local UI state.
+  if (response.status === 401 && path !== "/auth/me") {
+    const authHeader = options.headers?.Authorization || options.headers?.authorization || "";
+    const requestToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1];
+    invalidateRejectedSession(requestToken);
+  }
+
   let data =
     null;
 
@@ -379,13 +367,6 @@ async function apiRequest(
       "پاسخ سرور فضاجو قابل خواندن نیست.",
       response.status
     );
-  }
-
-  // Only a request carrying our current bearer token may revoke local UI state.
-  if (response.status === 401) {
-    const authHeader = options.headers?.Authorization || options.headers?.authorization || "";
-    const requestToken = /^Bearer\s+(.+)$/i.exec(authHeader)?.[1];
-    invalidateRejectedSession(requestToken);
   }
 
   if (
@@ -450,56 +431,35 @@ export async function requestRegistrationCode({phone, acceptedRules, policyVersi
 // ======================================================
 
 export async function initializeAuthSession() {
-  const token =
-    getStoredToken();
-
+  const token = getStoredToken();
   if (!token) {
-    currentSessionUser =
-      null;
-
+    notifyAuthListeners(null);
     return null;
   }
 
+  if (token !== verifiedToken) notifyAuthListeners(null, "checking");
+  const attempt = ++verification;
+  const isCurrent = () => attempt === verification && token === getStoredToken();
   try {
-    const data =
-      await apiRequest(
-        "/auth/me",
-        {
-          method: "GET",
+    const data = await apiRequest("/auth/me", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!isCurrent()) return null;
+    if (!data?.ok || !data.user?.id) throw new Error("Incomplete session response");
 
-          headers: {
-            Authorization:
-              `Bearer ${token}`,
-          },
-        }
-      );
-
-    const sessionUser =
-      makeSessionUser(
-        data.user
-      );
-
-    saveSession(
-      token,
-      sessionUser
-    );
-
-    notifyAuthListeners(
-      sessionUser
-    );
-
-    return sessionUser;
-
+    // Restoring is read-only. Never put a previously issued token back in storage.
+    const user = makeSessionUser(data.user);
+    notifyAuthListeners(user, "ready", token);
+    return user;
   } catch (error) {
-    console.warn(
-      "Stored backend session is invalid:",
-      error?.message ||
-        error
-    );
-
-    // Do not clear a newer login when this /auth/me request finishes late.
-    invalidateRejectedSession(token);
-    return getStoredToken() === token ? null : getStoredUser();
+    if (!isCurrent()) return null;
+    if (error?.status === 401) {
+      invalidateRejectedSession(token);
+    } else if (verifiedToken !== token) {
+      notifyAuthListeners(null, "unavailable");
+    }
+    return null;
   }
 }
 
@@ -511,6 +471,7 @@ export async function initializeAuthSession() {
 export async function registerWithPhoneAndPassword({
   phone, password, displayName, challengeId, code, acceptedRules, policyVersion,
 }) {
+  const priorToken = getStoredToken();
   const data = await apiRequest("/auth/register/confirm", {
     method: "POST",
     body: JSON.stringify({
@@ -522,8 +483,9 @@ export async function registerWithPhoneAndPassword({
     throw new Error("تأیید ثبت‌نام کامل نشد. در صورت ساخت حساب، با رمز عبور وارد شوید.");
   }
   const sessionUser = makeSessionUser(data.user);
+  checkUnchangedToken(priorToken);
   saveSession(data.token, sessionUser);
-  notifyAuthListeners(sessionUser);
+  notifyAuthListeners(sessionUser, "ready", data.token);
   return sessionUser;
 }
 
@@ -551,6 +513,7 @@ export const loginWithPhoneAndPassword =
       );
     }
 
+    const priorToken = getStoredToken();
     const data =
       await backendLogin(
         normalizedPhone,
@@ -562,14 +525,9 @@ export const loginWithPhoneAndPassword =
         data.user
       );
 
-    saveSession(
-      data.token,
-      sessionUser
-    );
-
-    notifyAuthListeners(
-      sessionUser
-    );
+    checkUnchangedToken(priorToken);
+    saveSession(data.token, sessionUser);
+    notifyAuthListeners(sessionUser, "ready", data.token);
 
     return sessionUser;
   };
@@ -681,6 +639,7 @@ export const verifyOtpCode =
       );
     }
 
+    const priorToken = getStoredToken();
     const data =
       await apiRequest(
         "/auth/otp/verify",
@@ -712,14 +671,9 @@ export const verifyOtpCode =
         data.user
       );
 
-    saveSession(
-      data.token,
-      sessionUser
-    );
-
-    notifyAuthListeners(
-      sessionUser
-    );
+    checkUnchangedToken(priorToken);
+    saveSession(data.token, sessionUser);
+    notifyAuthListeners(sessionUser, "ready", data.token);
 
     return {
       user:
@@ -821,8 +775,7 @@ export const changePassword =
     currentPassword,
     newPassword,
   }) => {
-    const token =
-      getStoredToken();
+    const token = getAuthToken();
 
     if (!token) {
       throw new Error(
@@ -866,14 +819,9 @@ export const changePassword =
         data.user
       );
 
-    saveSession(
-      data.token,
-      sessionUser
-    );
-
-    notifyAuthListeners(
-      sessionUser
-    );
+    checkUnchangedToken(token);
+    saveSession(data.token, sessionUser);
+    notifyAuthListeners(sessionUser, "ready", data.token);
 
     return {
       user:
@@ -890,7 +838,12 @@ export const changePassword =
 // Do not sign out on offline/network/server errors; only an authenticated 401.
 export async function revalidateActiveSession() {
   const token = getStoredToken();
-  if (!token) return;
+  if (!token || token !== verifiedToken) {
+    if (authSnapshot.phase !== "checking" && (token || verifiedToken)) {
+      await initializeAuthSession();
+    }
+    return;
+  }
 
   try {
     const response = await fetch(`${API_BASE_URL}/auth/me`, {
@@ -912,13 +865,15 @@ export async function revalidateActiveSession() {
 // ======================================================
 
 export const logoutUser = async (allDevices = false) => {
-  const token = getStoredToken();
+  const token = getAuthToken();
+  checkUnchangedToken(token);
   if (token) {
     // Do not claim logout succeeded if the server did not revoke the session.
     await apiRequest(allDevices ? "/auth/logout-all" : "/auth/logout", {
       method: "POST", headers: { Authorization: `Bearer ${token}` },
     });
   }
+  checkUnchangedToken(token);
   clearStoredSession();
   notifyAuthListeners(null);
 };
@@ -926,8 +881,10 @@ export const logoutUser = async (allDevices = false) => {
 // Keep tabs of the same browser synchronized after logout/login.
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
-    if (event.key === TOKEN_STORAGE_KEY || event.key === USER_STORAGE_KEY) {
-      notifyAuthListeners(getStoredToken() ? getStoredUser() : null);
-    }
+    if (event.storageArea && event.storageArea !== localStorage) return;
+    if (event.key !== null && event.key !== TOKEN_STORAGE_KEY) return;
+    const token = getStoredToken();
+    if (token && token === verifiedToken) return;
+    void initializeAuthSession();
   });
 }

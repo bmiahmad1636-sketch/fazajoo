@@ -1,4 +1,6 @@
 import {
+  Fragment,
+  useSyncExternalStore,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -55,6 +57,7 @@ import { getSpaces } from "./services/spaceService";
 
 
 import {
+  getAuthSnapshot,
   initializeAuthSession,
   revalidateActiveSession,
   logoutUser,
@@ -99,6 +102,23 @@ function Home({
   );
 }
 
+function SessionCheck({ message }) {
+  const { phase } = useSyncExternalStore(subscribeToAuth, getAuthSnapshot);
+  if (phase === "unavailable") {
+    return (
+      <main role="alert" dir="rtl" style={{ textAlign: "center", padding: "3rem 1rem" }}>
+        <p>ارتباط با سرور برقرار نشد. برای بررسی حساب دوباره تلاش کنید.</p>
+        <button type="button" onClick={() => void initializeAuthSession()}
+          style={{ minHeight: 44, padding: "0 1.5rem", cursor: "pointer" }}>
+          تلاش مجدد
+        </button>
+      </main>
+    );
+  }
+
+  return <div dir="rtl" role="status" style={{ textAlign: "center", padding: "50px" }}>{message}</div>;
+}
+
 function ProtectedRoute({
   user,
   authLoading,
@@ -106,16 +126,7 @@ function ProtectedRoute({
 }) {
   if (authLoading) {
     return (
-      <div
-        style={{
-          textAlign: "center",
-          padding: "50px",
-          fontSize: "20px",
-          direction: "rtl",
-        }}
-      >
-        در حال بررسی حساب کاربری...
-      </div>
+      <SessionCheck message="در حال بررسی حساب کاربری..." />
     );
   }
 
@@ -146,16 +157,7 @@ function AgentRoute({
     userProfile.agencyStatus !== (user.agencyStatus || "none"));
   if (authLoading || profileLoading || profilePending) {
     return (
-      <div
-        style={{
-          textAlign: "center",
-          padding: "50px",
-          fontSize: "20px",
-          direction: "rtl",
-        }}
-      >
-        در حال بررسی دسترسی مشاور...
-      </div>
+      <SessionCheck message="در حال بررسی دسترسی مشاور..." />
     );
   }
 
@@ -194,16 +196,7 @@ function AdminRoute({
 }) {
   if (authLoading || profileLoading) {
     return (
-      <div
-        style={{
-          textAlign: "center",
-          padding: "50px",
-          fontSize: "20px",
-          direction: "rtl",
-        }}
-      >
-        در حال بررسی دسترسی مدیریت...
-      </div>
+      <SessionCheck message="در حال بررسی دسترسی مدیریت..." />
     );
   }
 
@@ -240,11 +233,8 @@ function App() {
   const [parkingsError, setParkingsError] =
     useState("");
 
-  const [user, setUser] =
-    useState(null);
-
-  const [authLoading, setAuthLoading] =
-    useState(true);
+  const { user, phase } = useSyncExternalStore(subscribeToAuth, getAuthSnapshot);
+  const authLoading = phase !== "ready";
 
   // Guards and navigation must see the same user and role on the first
   // authenticated render, including a direct visit or a page reload.
@@ -252,37 +242,12 @@ function App() {
   const profileLoading = authLoading;
 
   useEffect(() => {
-    let active = true;
-
-    const unsubscribe = subscribeToAuth(
-      (currentUser) => {
-        if (!active) return;
-        setUser(currentUser);
-        setAuthLoading(false);
-      }
-    );
-
-    initializeAuthSession()
-      .then((currentUser) => {
-        if (!active) return;
-        setUser(currentUser);
-        setAuthLoading(false);
-      })
-      .catch((error) => {
-        console.error(
-          "Backend authentication initialization error:",
-          error
-        );
-
-        if (!active) return;
-        setUser(null);
-        setAuthLoading(false);
-      });
-
-    return () => {
-      active = false;
-      unsubscribe();
+    const retry = () => {
+      if (getAuthSnapshot().phase === "unavailable") void initializeAuthSession();
     };
+    window.addEventListener("online", retry);
+    void initializeAuthSession();
+    return () => window.removeEventListener("online", retry);
   }, []);
 
   // Other browsers/devices do not share localStorage events.
@@ -372,8 +337,9 @@ function App() {
     user, userProfile, authLoading, profileLoading,
   });
 
+  // Discard component state and pending results when the account changes.
   return (
-    <>
+    <Fragment key={user?.uid || "guest"}>
       <Header
         user={user}
         key={adminHeaderMode ? "admin" : "public"}
@@ -736,16 +702,7 @@ function App() {
           path="/register"
           element={
             authLoading ? (
-              <div
-                style={{
-                  textAlign: "center",
-                  padding: "50px",
-                  direction: "rtl",
-                }}
-              >
-                در حال بررسی حساب
-                کاربری...
-              </div>
+              <SessionCheck message="در حال بررسی حساب کاربری..." />
             ) : user ? (
               <Navigate
                 to="/"
@@ -761,16 +718,7 @@ function App() {
           path="/login"
           element={
             authLoading ? (
-              <div
-                style={{
-                  textAlign: "center",
-                  padding: "50px",
-                  direction: "rtl",
-                }}
-              >
-                در حال بررسی حساب
-                کاربری...
-              </div>
+              <SessionCheck message="در حال بررسی حساب کاربری..." />
             ) : user ? (
               <Navigate
                 to="/"
@@ -794,7 +742,7 @@ function App() {
       </Routes>
 
       <SiteFooterFT01 user={user} userProfile={userProfile} profileLoading={profileLoading} content={toFooterContent(siteContent.content)} />
-    </>
+    </Fragment>
   );
 }
 
