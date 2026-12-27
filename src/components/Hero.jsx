@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import FeaturedShowcaseHP03 from "./FeaturedShowcaseHP03";
 import "./Hero.css";
@@ -41,10 +41,18 @@ function CategoryIcon({ type }) {
 
 function Hero() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [search, setSearch] = useState("");
   const handleSearch = (event) => {
     event.preventDefault();
     const query = search.trim();
+    if (params.toString()) {
+      const next = new URLSearchParams(params);
+      if (query) next.set("search",query);
+      else next.delete("search");
+      navigate({pathname:"/parking",search:next.toString()});
+      return;
+    }
     navigate(query ? `/parking?search=${encodeURIComponent(query)}` : "/parking");
   };
 

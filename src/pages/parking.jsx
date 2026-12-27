@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import {matchQuery, priceRange, updateCatalog} from "../utils/catalogE2E06";
+import { useMemo, useState, useLayoutEffect } from "react";
 
 import {
   Link,
@@ -10,8 +11,13 @@ import "./Parking.css";
 import "./ParkingCatalogLP01.css";
 
 function Parking({ parkings = [], initialListingType = "", showHero = true }) {
-  const [searchParams] =
-    useSearchParams();
+  const [routeParams, setSearchParams] = useSearchParams();
+  // BrowserRouter transitions can lag a controlled input by one keystroke.
+  const [searchParams, showParams] = useState(routeParams);
+  useLayoutEffect(() => {
+    if (routeParams.toString() === new URLSearchParams(window.location.search).toString())
+      showParams(routeParams);
+  }, [routeParams]);
 
   // LP-01: Mobile-only visual disclosure for the existing filter controls.
   // Does not change filter state, queries, or result ordering.
@@ -23,38 +29,30 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
     searchParams.get("search") || ""
   ).trim();
 
-  const [
-    selectedCity,
-    setSelectedCity,
-  ] = useState(() => searchParams.get("city") || "");
-
-  const [
-    selectedListingType,
-    setSelectedListingType,
-  ] = useState(() => initialListingType || (["offer", "wanted"].includes(searchParams.get("listingType")) ? searchParams.get("listingType") : ""));
-
-  const [
-    selectedCategory,
-    setSelectedCategory,
-  ] = useState(() => searchParams.get("category") || "");
-
-  const [selectedPropertyType, setSelectedPropertyType] = useState("");
-  const [minimumBedrooms, setMinimumBedrooms] = useState("");
-
-  const [
-    minimumPrice,
-    setMinimumPrice,
-  ] = useState("");
-
-  const [
-    maximumPrice,
-    setMaximumPrice,
-  ] = useState("");
-
-  const [
-    sortType,
-    setSortType,
-  ] = useState("");
+  const select = (name, values) => values.includes(searchParams.get(name)) ? searchParams.get(name) : "";
+  const selectedCity = searchParams.get("city") || "";
+  const selectedListingType = initialListingType || (["offer","wanted"].includes(searchParams.get("listingType")) ? searchParams.get("listingType") : "");
+  const selectedCategory = select("category", ["parking","residential","villa","storage","warehouse","shop","garden","land","other"]);
+  const residential = selectedCategory === "residential";
+  const selectedPropertyType = residential ? select("propertyType", ["apartment","house","villa","suite","penthouse","other"]) : "";
+  const minimumBedrooms = residential ? select("minBedrooms", ["1","2","3","4"]) : "";
+  const minimumPrice = searchParams.get("minPrice") || "";
+  const maximumPrice = searchParams.get("maxPrice") || "";
+  const sortType = select("sort", ["lowest","highest"]);
+  const change = key => value => {
+    const next = updateCatalog(searchParams,key,value);
+    showParams(next);
+    setSearchParams(next, {replace:true,preventScrollReset:true});
+  };
+  const setSelectedCity = change("city");
+  const setSelectedListingType = change("listingType");
+  const setSelectedCategory = change("category");
+  const setSelectedPropertyType = change("propertyType");
+  const setMinimumBedrooms = change("minBedrooms");
+  const setMinimumPrice = change("minPrice");
+  const setMaximumPrice = change("maxPrice");
+  const setSortType = change("sort");
+  const {minimum, maximum, error:priceError} = priceRange(minimumPrice,maximumPrice);
 
   const convertToEnglishDigits = (
     value
@@ -97,7 +95,7 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
         price
       )
         .replace(/,/g, "")
-        .replace(/،/g, "")
+        .replace(/[،٬]/g, "")
         .trim();
 
     const numberMatch =
@@ -138,19 +136,6 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
     }
 
     return numericPrice;
-  };
-
-  const normalizePriceInput = (
-    value
-  ) => {
-    return Number(
-      convertToEnglishDigits(
-        value
-      )
-        .replace(/,/g, "")
-        .replace(/،/g, "")
-        .trim()
-    );
   };
 
   const categories = [
@@ -198,24 +183,8 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
 
   const filteredParkings =
     useMemo(() => {
-      const minimum =
-        minimumPrice
-          ? normalizePriceInput(
-              minimumPrice
-            )
-          : null;
-
-      const maximum =
-        maximumPrice
-          ? normalizePriceInput(
-              maximumPrice
-            )
-          : null;
-
-      const normalizedSearch =
-        search.toLocaleLowerCase(
-          "fa-IR"
-        );
+      if (priceError) return [];
+      const matchesWords = matchQuery(search,cities);
 
       const results =
         publicParkings.filter(
@@ -259,17 +228,8 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
                 item.description || ""
               );
 
-            const searchableText =
-              `${title} ${city} ${categoryLabel} ${customCategory} ${description}`.toLocaleLowerCase(
-                "fa-IR"
-              );
-
-            const matchesSearch =
-              normalizedSearch ===
-                "" ||
-              searchableText.includes(
-                normalizedSearch
-              );
+            const matchesSearch = matchesWords([title, city, categoryLabel, customCategory,
+              description, categories.find(c => c.value === category)?.label],city);
 
             const matchesCity =
               selectedCity ===
@@ -371,23 +331,13 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
       selectedCategory,
       selectedPropertyType,
       minimumBedrooms,
-      minimumPrice,
-      maximumPrice,
+      minimum, maximum, priceError, cities,
       sortType,
     ]);
 
-  const clearFilters = () => {
-    setSelectedCity("");
-    setSelectedListingType("");
-    setSelectedCategory("");
-    setSelectedPropertyType("");
-    setMinimumBedrooms("");
-    setMinimumPrice("");
-    setMaximumPrice("");
-    setSortType("");
-  };
-
+  const clearFilters = () => change(null)("");
   const hasActiveFilters =
+    search !== "" ||
     selectedCity !== "" ||
     selectedListingType !== "" ||
     selectedCategory !== "" ||
@@ -396,6 +346,7 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
     sortType !== "";
 
   const lp01ActiveFilterCount = [
+    search,
     selectedCity,
     selectedListingType,
     selectedCategory,
@@ -662,12 +613,13 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
                     ↓
                   </span>
 
-                  حداقل قیمت
+                  حداقل قیمت (ریال)
                 </span>
 
                 <input
                   type="text"
                   inputMode="numeric"
+                  aria-invalid={Boolean(priceError)} aria-describedby={priceError ? "price-error" : undefined}
                   value={
                     minimumPrice
                   }
@@ -689,12 +641,13 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
                     ↑
                   </span>
 
-                  حداکثر قیمت
+                  حداکثر قیمت (ریال)
                 </span>
 
                 <input
                   type="text"
                   inputMode="numeric"
+                  aria-invalid={Boolean(priceError)} aria-describedby={priceError ? "price-error" : undefined}
                   value={
                     maximumPrice
                   }
@@ -797,7 +750,7 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
               </h2>
             </div>
 
-            <div className="parking-results__count">
+            {!priceError && <div className="parking-results__count">
               <strong>
                 {filteredParkings.length.toLocaleString(
                   "fa-IR"
@@ -807,7 +760,7 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
               <span>
                 آگهی پیدا شد
               </span>
-            </div>
+            </div>}
           </div>
 
           {search && (
@@ -824,7 +777,7 @@ function Parking({ parkings = [], initialListingType = "", showHero = true }) {
             </div>
           )}
 
-          {filteredParkings.length >
+          {priceError ? <p role="alert" id="price-error" className="parking-search-notice">{priceError}</p> : filteredParkings.length >
           0 ? (
             <div className="parking-grid">
               {filteredParkings.map(

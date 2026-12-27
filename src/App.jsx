@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -9,6 +10,7 @@ import {
   Route,
   Routes,
   useLocation,
+  useSearchParams,
 } from "react-router-dom";
 
 import { sessionProfile } from "./utils/sessionProfile";
@@ -65,6 +67,13 @@ import "./HomePremiumHP01.css";
 import "./HomeCompactHP02.css";
 import "./HomeShowcaseHP03.css";
 
+function CatalogError() {
+  return <div className="hp01-home__error" role="alert" dir="rtl">
+    ارتباط با آگهی‌های آنلاین برقرار نشد. برای دیدن آگهی‌های به‌روز، اتصال را بررسی کن.{" "}
+    <button type="button" onClick={() => window.dispatchEvent(new Event("fazajoo:spaces-changed"))}>تلاش مجدد</button>
+  </div>;
+}
+
 function Home({
   parkings,
   parkingsLoading,
@@ -75,13 +84,8 @@ function Home({
       <Hero parkings={parkings} />
 
       <section className="hp01-home__discover" aria-label="آگهی‌های فضا" dir="rtl">
-        {parkingsError && (
-          <div className="hp01-home__error" role="status">
-            ارتباط با آگهی‌های آنلاین برقرار نشد. برای دیدن آگهی‌های به‌روز، اتصال را بررسی کن.
-          </div>
-        )}
-
-        {parkingsLoading ? (
+        {parkingsError && (<CatalogError />)}
+        {!parkingsError && (parkingsLoading ? (
           <div className="hp01-home__state" role="status">در حال دریافت آگهی‌ها...</div>
         ) : parkings.length > 0 ? (
           <Parking parkings={parkings} showHero={false} />
@@ -89,7 +93,7 @@ function Home({
           <div className="hp01-home__state">
             هنوز آگهی‌ای برای نمایش وجود ندارد. می‌توانی اولین آگهی را ثبت کنی یا از جستجوی هوشمند استفاده کنی.
           </div>
-        )}
+        ))}
       </section>
     </div>
   );
@@ -224,6 +228,8 @@ function AdminRoute({
 
 function App() {
   const { pathname } = useLocation();
+  const [catalogParams] = useSearchParams();
+  const catalogText = catalogParams.get("search");
   const siteContent = usePublishedSiteContentCMS01();
   const [parkings, setParkings] =
     useState([]);
@@ -300,17 +306,22 @@ function App() {
 
   // Refresh only views that consume the public catalogue. Details perform
   // their own check, and the private agency feed has its own lifecycle.
-  const usesCatalog = /^\/(?:parking|find-for-me|chat\/[^/]+)?\/?$/i.test(pathname);
-  useEffect(() => {
+  const usesCatalog = /^\/(?:parking|chat\/[^/]+)?\/?$/i.test(pathname);
+  useLayoutEffect(() => {
     if (!usesCatalog) return;
     let generation = 0;
+    let controller;
     const loadSpaces = async (background = false) => {
       const current = ++generation;
-      if (!background) setParkingsLoading(true);
-      setParkingsError("");
+      controller?.abort();
+      controller = new AbortController();
+      if (!background) {
+        setParkingsLoading(true);
+        setParkingsError("");
+      }
       try {
-        const backendSpaces = await getSpaces();
-        if (current === generation) setParkings(backendSpaces);
+        const backendSpaces = await getSpaces({signal:controller.signal});
+        if (current === generation) { setParkings(backendSpaces); setParkingsError(""); }
       } catch (error) {
         if (current !== generation) return;
         console.error("Load backend spaces error:", error);
@@ -326,10 +337,11 @@ function App() {
     window.addEventListener("fazajoo:spaces-changed", refresh);
     return () => {
       generation++;
+      controller?.abort();
       window.removeEventListener("focus", refresh);
       window.removeEventListener("fazajoo:spaces-changed", refresh);
     };
-  }, [usesCatalog]);
+  }, [usesCatalog, pathname, catalogText]);
 
   const deleteParking = (id) => {
     setParkings((currentParkings) =>
@@ -400,7 +412,7 @@ function App() {
         <Route
           path="/parking"
           element={
-            parkingsLoading ? (
+            parkingsError ? <CatalogError /> : parkingsLoading ? (
               <div
                 style={{
                   textAlign: "center",

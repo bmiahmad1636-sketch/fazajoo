@@ -13,6 +13,17 @@ function fail(message, status = 400) {
   throw error;
 }
 
+async function ready() {
+  const {rows} = await pool.query(`
+    SELECT to_regclass('public.featured_reserved_refs_e2e06') IS NOT NULL
+      AND to_regclass('public.featured_review_e2e06') IS NOT NULL
+      AND EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='featured_showcase_bookings'::regclass
+        AND conname='featured_showcase_bookings_space_id_fkey' AND confdeltype='n' AND convalidated)
+      AND (SELECT count(*) FROM pg_trigger WHERE tgrelid='featured_showcase_bookings'::regclass
+        AND tgname IN ('featured_keep_e2e06','featured_detach_e2e06') AND tgenabled IN ('O','A'))=2 AS ok`);
+  if (!rows[0]?.ok) throw new Error("E2E06 showcase migration required");
+}
+
 async function withLockedState(operation) {
   const client = await pool.connect();
   try {
@@ -54,6 +65,8 @@ async function withLockedState(operation) {
     return result;
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});
+    if (error.code === "P0601") fail("شناسه رسید معتبر نیست.");
+    if (error.code === "P0602") fail("این شناسهٔ رسید قبلاً ثبت شده است. رسید و سوابق را بررسی کنید.",409);
     throw error;
   } finally {
     client.release();
@@ -109,12 +122,13 @@ async function dashboard() {
       FROM featured_showcase_bookings b LEFT JOIN spaces s ON s.id=b.space_id
       ORDER BY CASE b.status WHEN 'active' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
       b.created_at DESC LIMIT 200`);
+    const review = await client.query("SELECT detached,duplicates,missing FROM featured_review_e2e06");
     const revenue = await client.query("SELECT COALESCE(SUM(amount_rials),0)::text AS total FROM featured_showcase_bookings WHERE payment_mode='manual_verified'");
     const activeCount = bookings.rows.filter(row => row.status === "active").length;
     const queueCount = bookings.rows.filter(row => row.status === "queued").length;
     return { ok: true, settings: { enabled: settings.enabled, capacity: settings.capacity,
       rotationMinutes: settings.rotation_minutes, packagePriceRials: String(settings.package_price_rials) },
-      activeCount, queueCount, manualRecordedTotalRials: revenue.rows[0].total,
+      receiptReview:review.rows[0], activeCount, queueCount, manualRecordedTotalRials: revenue.rows[0].total,
       availableSlots: Math.max(0, settings.capacity - activeCount), bookings: bookings.rows };
   });
 }
@@ -177,7 +191,8 @@ async function addBooking(input, actorId) {
   const ownerPhone = normalizeIranMobile(input.ownerPhone);
   if (!ownerPhone) fail("شماره حساب صاحب آگهی معتبر نیست.");
   const mode = input.paymentMode;
-  const ref = String(input.paymentReference || "").trim().slice(0,140);
+  const ref = String(input.paymentReference || "").trim();
+  if (ref.length > 140) fail("شناسه رسید بیش از حد طولانی است.");
   const note = String(input.note || "").trim().slice(0,500);
   const amount = String(input.amountRials ?? "0");
   if (!uuidPattern.test(spaceId)) fail("شناسه آگهی معتبر نیست.");
@@ -220,4 +235,4 @@ async function cancelBooking(id, actorId) {
   });
 }
 module.exports = {
-  lookupOwnerSpaces, rotationIndex, current, dashboard, updateSettings, addBooking, cancelBooking };
+  ready, lookupOwnerSpaces, rotationIndex, current, dashboard, updateSettings, addBooking, cancelBooking };

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import {observeRaster} from "../utils/mapAvailabilityE2E06";
 import * as maplibregl from "maplibre-gl";
 import { FAZAJOO_MAP_STYLE } from "./FazajooMapConfig.js";
 
@@ -54,6 +55,7 @@ export default function NeshanLocationPicker({
     cancelCityFlightRef.current = animateCityFlight(map, center, { zoom, reducedMotion });
   };
 
+  const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("loading");
   const [geoStatus, setGeoStatus] = useState("idle");
 
@@ -88,12 +90,14 @@ export default function NeshanLocationPicker({
       Number.isFinite(Number(rawLng));
 
     const cityCenter = getKnownCityCenter(city, iranCitiesWithCoordinates);
+    if (cityCenter && !hasValue) lastFormCityRef.current = normalizeCityName(city);
     const center = hasValue
       ? [Number(rawLng), Number(rawLat)]
       : cityCenter || DEFAULT_CENTER;
 
     setStatus("loading");
 
+    let raster;
     try {
       const map = new maplibregl.Map({
         container: mapElementRef.current,
@@ -104,6 +108,7 @@ export default function NeshanLocationPicker({
       });
 
       mapRef.current = map;
+      raster = observeRaster(map, setStatus);
 
       map.addControl(
         new maplibregl.NavigationControl({
@@ -147,29 +152,18 @@ export default function NeshanLocationPicker({
           return;
         }
 
-        setStatus("ready");
-
         window.setTimeout(() => {
-          map.resize();
+          if (!cancelled) map.resize();
         }, 50);
       });
 
       // A user's drag must interrupt the flight, not trigger its second phase.
       map.on("dragstart", stopCityFlight);
 
-      map.on("error", (event) => {
-        if (!map.isStyleLoaded()) setStatus("error");
-        console.error(
-          "Neshan MapLibre error:",
-          event?.error || event
-        );
-      });
-
       map.on("click", (event) => {
-        if (disabled) {
-          return;
-        }
+        if (disabled) return;
         stopCityFlight();
+        if (!raster.accepts(event.lngLat)) return;
 
         const lat = Number(
           event.lngLat.lat.toFixed(6)
@@ -196,6 +190,7 @@ export default function NeshanLocationPicker({
     }
 
     return () => {
+      raster?.stop();
       cancelled = true;
       stopCityFlight();
 
@@ -209,7 +204,7 @@ export default function NeshanLocationPicker({
         mapRef.current = null;
       }
     };
-  }, [disabled]);
+  }, [disabled, retry]);
   // oxlint-enable react-hooks/exhaustive-deps
 
   // The edit form receives its saved coordinates asynchronously. The map is
@@ -491,10 +486,9 @@ export default function NeshanLocationPicker({
           )}
 
           {status === "error" && (
-            <div className="neshan-location-picker__overlay">
-              نقشه نشان بارگذاری نشد. اتصال
-              اینترنت و کلید دسترسی را بررسی
-              کن.
+            <div className="neshan-location-picker__overlay" role="alert">
+              نقشه بارگذاری نشد. تا دریافت نقشه، انتخاب نقطهٔ جدید امکان‌پذیر نیست.
+              <button type="button" onClick={() => setRetry(n => n+1)}>تلاش مجدد</button>
             </div>
           )}
         </div>

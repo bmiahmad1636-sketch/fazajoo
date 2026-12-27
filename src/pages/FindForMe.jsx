@@ -1,3 +1,5 @@
+import {getSpaces} from "../services/spaceService";
+import {hydrateResults, resultTitle} from "../utils/catalogE2E06";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -284,8 +286,7 @@ function buildMatches(request, parkings, filters) {
     .map(scoreLikeBackendNotification)
     .filter(Boolean)
     .filter((item) => item.eligible)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12);
+    .sort((a, b) => b.score - a.score);
 }
 
 const EMPTY_CATALOG = [];
@@ -333,36 +334,42 @@ function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
   const viewer = Boolean(user);
   const ready = filters?.ready === true;
   const request = parsed?.request;
+  const viewerId = user?.id;
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (!viewer || !ready || !request) return;
+    if (!ready || !request) return;
     const controller = new AbortController();
+    const {signal} = controller;
+    const retry = () => setRefresh(n => n + 1);
     const settle = value => {
-      if (!controller.signal.aborted) setResponse({attempt, request, ...value});
+      if (!signal.aborted) setResponse({attempt, request, refresh, viewer, viewerId, ...value});
     };
-    previewSmartSearch(submittedText, request, controller.signal)
-      .then(data => {
-        if (data?.ready !== true || !Array.isArray(data.cards)) throw new Error();
-        settle({cards:data.cards});
-      })
-      .catch(() => settle({error:true}));
-    return () => controller.abort();
-  }, [viewer, ready, submittedText, request, attempt]);
+    async function discover() {
+      const rows = await getSpaces({signal,smart:true});
+      if (signal.aborted) return;
+      const criteria = parseNaturalRequest(submittedText,rows).request;
+      if (!viewer) {
+        const all = buildMatches(criteria,rows,filters);
+        settle({cards:all.slice(0,12), total:all.length, criteria});
+        return;
+      }
+      const data = await previewSmartSearch(submittedText,criteria,signal);
+      settle({...hydrateResults(data,rows,(offer,id) => filters.evaluate(offer,id),viewerId), criteria});
+    }
+    discover().catch(() => settle({error:true}));
+    window.addEventListener("focus",retry);
+    window.addEventListener("fazajoo:spaces-changed",retry);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus",retry);
+      window.removeEventListener("fazajoo:spaces-changed",retry);
+    };
+  }, [viewer, viewerId, ready, submittedText, request, filters, attempt, refresh]);
 
-  const current = response?.request === request && response?.attempt === attempt ? response : null;
-  const pending = viewer && ready && !current;
-  const matches = useMemo(() => {
-    if (!ready || !request) return [];
-    if (!viewer) return buildMatches(request, parkings, filters);
-    const byId = new Map(parkings.map(offer => [offer.id, offer]));
-    return (current?.cards || []).flatMap(item => {
-      const offer = byId.get(item.offer.id);
-      if (!offer || offer.status !== "active" || offer.listingType !== "offer") return [];
-      // A catalog entry may have changed since loading. Never display an
-      // older conflicting offer just because its id survived the server scan.
-      if (filters.evaluate(offer, user?.id).status !== "matches_stated_filters") return [];
-      return [{...item,offer}];
-    });
-  }, [ready, request, viewer, current, parkings, filters, user?.id]);
+  const current = response?.request === request && response?.attempt === attempt &&
+    response.refresh === refresh && response.viewer === viewer && response.viewerId === viewerId ? response : null;
+  const pending = ready && !current;
+  const matches = current?.cards || [];
   const groupedTrackings = savedSearches.map(search => ({
     search, results: search.preview?.cards || [], total: search.preview?.total || 0,
   }));
@@ -489,7 +496,7 @@ function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
     if (!user || !ready || !current?.cards || tracked || editingSearchId || panelLoading) return;
     return write(async () => {
       const {search} = await saveSmartSearch({
-        rawText: submittedText, criteria: parsed.request, threshold: ALERT_THRESHOLD, follow: true,
+        rawText: submittedText, criteria: current.criteria || parsed.request, threshold: ALERT_THRESHOLD, follow: true,
       });
       if (!search?.id || !search.isActive) throw new Error("فعال شدن پیگیری تأیید نشد.");
       setFollowedText({text:submittedText,id:search.id});
@@ -586,7 +593,8 @@ function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
                 </> : null}
               </span>
                 : pending ? <span>در حال بررسی آگهی‌ها…</span>
-                : current?.error ? <span>دریافت نتیجه انجام نشد. دوباره جستجو کنید.</span>
+                : current?.error ? <span role="alert">دریافت نتیجه انجام نشد. دوباره جستجو کنید.{" "}
+                    <button type="button" onClick={() => setRefresh(n => n+1)}>تلاش مجدد</button></span>
                 : !user ? <Link to="/login">برای «خبرم کن» وارد حساب شوید</Link>
                 : tracked ? <span>پیگیری این جستجو فعال است.</span>
                 : <div className="find-for-me__consent-action">
@@ -600,9 +608,9 @@ function FindForMe({ parkings = EMPTY_CATALOG, user = null }) {
               <div>
                 <span>پیشنهادهای فضاجو</span>
 
-                <h2>{matches.length ? `${matches.length.toLocaleString("fa-IR")} آگهی مناسب پیدا شد` : "هنوز آگهی مناسبی پیدا نشد"}</h2>
+                <h2>{resultTitle(matches.length,current.total)}</h2>
               </div>
-              <Link to="/parking">دیدن همه آگهی‌ها ←</Link>
+              <Link to="/parking">فهرست عمومی آگهی‌ها ←</Link>
             </div>
 
             {matches.length ? (

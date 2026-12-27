@@ -193,3 +193,6 @@
 .neshan-location-picker__city-jump button{min-height:40px;border:0;border-radius:12px;background:#1f5b48;color:#fff;padding:0 14px;font:inherit;font-weight:900;cursor:pointer}
 .neshan-location-picker__city-jump small{grid-column:1/-1;color:#6f625b;font-size:.74rem;line-height:1.7}
 @media(max-width:560px){.neshan-location-picker__city-jump{grid-template-columns:1fr}.neshan-location-picker__city-jump small{grid-column:auto}}
+
+.fazajoo-map-pan { pointer-events:none; }
+.fazajoo-map-pan button { pointer-events:auto; }

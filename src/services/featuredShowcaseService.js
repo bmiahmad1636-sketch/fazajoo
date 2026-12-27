@@ -10,7 +10,7 @@ async function req(path, options = {}) {
   if (!response.ok || !data?.ok) throw new Error(data?.message || "ارتباط با ویترین ویژه برقرار نشد.");
   return data;
 }
-export const getFeaturedCurrent = () => req("/current");
+export const getFeaturedCurrent = signal => req("/current",{signal,cache:"no-store"});
 export const getFeaturedAdmin = () => req("/admin");
 export const findFeaturedOwnerSpaces = (params) => req("/admin/owner-spaces/search",{method:"POST",body:JSON.stringify(params)});
 export const saveFeaturedSettings = (settings) => req("/admin/settings", {method:"PATCH",body:JSON.stringify(settings)});

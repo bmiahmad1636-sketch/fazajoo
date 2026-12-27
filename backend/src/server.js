@@ -270,7 +270,8 @@ io.on(
 );
 
 
-require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(()=>require("./services/enforcementE2E05.cjs").ready()).then(() => server.listen(
+require("./services/featuredShowcase.service").ready().then(() =>
+  require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(()=>require("./services/enforcementE2E05.cjs").ready()).then(() => server.listen(
   env.PORT,
   env.HOST,
   () => {
@@ -306,8 +307,8 @@ require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(()=>r
       "=======================================\n"
     );
   }
-)).catch((error) => {
-  console.error("CM03 startup protection failed:", error.code || error.name);
+))).catch((error) => {
+  console.error("E2E06, E2E05 or CM03 startup protection failed:", error.code || error.name);
   process.exit(1);
 });
 

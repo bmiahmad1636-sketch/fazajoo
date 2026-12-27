@@ -591,7 +591,11 @@ async function list(req, res) {
   res.set("Cache-Control", "no-store");
   try {
     await ensureImageSchema();
-    const result = await query(`${PUBLIC_SPACE} ORDER BY s.created_at DESC`);
+    // Guest ranking uses the same public candidate gate as signed-in previews.
+    // Preserve the regular listing policy and never publish the hold flag.
+    const discovery = req.query?.discovery === "smart"
+      ? "AND s.status='active' AND s.listing_type='offer' AND s.legal_hold IS FALSE" : "";
+    const result = await query(`${PUBLIC_SPACE} ${discovery} ORDER BY s.created_at DESC, s.id`);
     return res.json({ ok: true, spaces: result.rows.map((row) => mapSpace(row)) });
   } catch (error) {
     console.error("List spaces error:", error);

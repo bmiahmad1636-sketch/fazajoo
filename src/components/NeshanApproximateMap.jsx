@@ -1,4 +1,5 @@
 ﻿import { useEffect, useRef, useState } from "react";
+import {observeRaster} from "../utils/mapAvailabilityE2E06";
 import * as maplibregl from "maplibre-gl";
 import { FAZAJOO_MAP_STYLE } from "./FazajooMapConfig.js";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -7,6 +8,7 @@ import "./NeshanApproximateMap.css";
 export default function NeshanApproximateMap({ location, city = "" }) {
   const mapElementRef = useRef(null);
   const mapRef = useRef(null);
+  const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState("loading");
 
   const lat = Number(location?.lat);
@@ -22,6 +24,7 @@ export default function NeshanApproximateMap({ location, city = "" }) {
     let resizeTimer;
     setStatus("loading");
 
+    let raster;
     try {
       map = new maplibregl.Map({
         container: mapElementRef.current,
@@ -32,6 +35,7 @@ export default function NeshanApproximateMap({ location, city = "" }) {
         interactive: true,
       });
       mapRef.current = map;
+      raster = observeRaster(map, setStatus);
 
       map.addControl(new maplibregl.NavigationControl({
         showCompass: false,
@@ -61,14 +65,9 @@ export default function NeshanApproximateMap({ location, city = "" }) {
 
       map.on("load", () => {
         if (disposed) return;
-        setStatus("ready");
         resizeTimer = window.setTimeout(() => {
           if (!disposed) map.resize();
         }, 100);
-      });
-      map.on("error", (event) => {
-        console.error("Fazajoo details map error:", event?.error || event);
-        if (!disposed && !map.isStyleLoaded()) setStatus("error");
       });
     } catch (error) {
       console.error("Fazajoo details map initialization error:", error);
@@ -76,13 +75,14 @@ export default function NeshanApproximateMap({ location, city = "" }) {
     }
 
     return () => {
+      raster?.stop();
       disposed = true;
       window.clearTimeout(resizeTimer);
       marker?.remove();
       map?.remove();
       if (mapRef.current === map) mapRef.current = null;
     };
-  }, [hasLocation, lat, lng]);
+  }, [hasLocation, lat, lng, retry]);
 
   const panMap = (x, y) => mapRef.current?.panBy([x, y], { duration: 260 });
   if (!hasLocation) return null;
@@ -101,7 +101,9 @@ export default function NeshanApproximateMap({ location, city = "" }) {
         </div>
       )}
       {status === "loading" && <div className="neshan-approximate-map__status">در حال بارگذاری نقشه…</div>}
-      {status === "error" && <div className="neshan-approximate-map__status neshan-approximate-map__status--error">نمایش نقشه در حال حاضر در دسترس نیست.</div>}
+      {status === "error" && <div className="neshan-approximate-map__status neshan-approximate-map__status--error" role="alert">
+        نمایش نقشه در حال حاضر در دسترس نیست.
+        <button type="button" style={{pointerEvents:"auto"}} onClick={() => setRetry(n => n+1)}>تلاش مجدد</button></div>}
 
       <div className="neshan-approximate-map__privacy" style={{
         position: "static", inset: "auto", transform: "none", width: "100%",

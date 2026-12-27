@@ -261,7 +261,7 @@ export default function FeaturedShowcaseAdmin() {
               {booking.paymentMode === "manual_verified" && <>
                 <RialInput required label="مبلغ پرداخت‌شده" value={booking.amountRials}
                   onChange={value => {setManualConfirmed(false);setBooking(s => ({...s,amountRials:value}));}} />
-                <label>شناسه رسید / ارجاع پرداخت<input required maxLength="140" value={booking.paymentReference} onChange={e => {setManualConfirmed(false);setBooking(s => ({...s,paymentReference:e.target.value}));}}/></label>
+                <label>شناسه رسید / ارجاع پرداخت (یکتا برای هر جایگاه)<input required maxLength="140" value={booking.paymentReference} onChange={e => {setManualConfirmed(false);setBooking(s => ({...s,paymentReference:e.target.value}));}}/></label>
                 <label className="hp03-admin__check"><input type="checkbox" checked={manualConfirmed} onChange={e => setManualConfirmed(e.target.checked)}/>دریافت وجه را بیرون از فضاجو شخصاً تأیید کرده‌ام.</label>
               </>}
               <label>توضیح داخلی (اختیاری)<textarea rows="2" maxLength="500" value={booking.note} onChange={e => setBooking(s => ({...s,note:e.target.value}))}/></label>
@@ -269,6 +269,11 @@ export default function FeaturedShowcaseAdmin() {
               <small>با پرشدن ظرفیت، جایگاه در صف ثبت می‌شود و ۷۲ ساعت آن پس از آزادشدن ظرفیت شروع خواهد شد. هنوز درگاه پرداخت آنلاین فعال نیست.</small>
               </fieldset>
             </form>
+          {data.receiptReview && Object.values(data.receiptReview).some(n => n > 0) &&
+            <p className="hp03-admin__alert" role="status">
+              سوابق نیازمند بررسی دستی · رویداد بدون رزرو {data.receiptReview.detached} · شناسهٔ تکراری {data.receiptReview.duplicates} ·
+              شناسهٔ خالی {data.receiptReview.missing}. جمع مبالغ بر اساس رزروهای ثبت‌شده است.
+            </p>}
           <section className="hp03-admin__panel hp03-admin__bookings" hidden={section!=="bookings"}>
             <div className="adm05-section-head"><div><h2>آگهی‌های ویترین و صف</h2><small>حداکثر ۲۰۰ جایگاه دریافتی از سرور؛ جست‌وجو و صف بر همین نتایج است.</small></div><button type="button" disabled={busy} onClick={() => setSection("create")}>+ افزودن جایگاه</button></div>
             <div className="adm05-filters"><label>جست‌وجوی آگهی<input type="search" value={search} placeholder="عنوان، شهر یا شناسه آگهی" onChange={e=>{setSearch(e.target.value);setPage(1);}}/></label><label>وضعیت<select value={statusFilter} onChange={e=>chooseStatus(e.target.value)}><option value="all">همه وضعیت‌ها</option>{Object.entries(statusText).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select></label></div>

@@ -1,3 +1,4 @@
+import {placementWindow} from "../utils/showcaseE2E06";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AnimatedLogo from "./AnimatedLogo";
@@ -7,33 +8,37 @@ export default function FeaturedShowcaseHP03() {
   const [placement, setPlacement] = useState(null);
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => {
-    let mounted = true;
-    let timeout;
+    let request, timeout, expiry;
     const load = async () => {
+      clearTimeout(timeout);
+      request?.abort();
+      request = new AbortController();
+      const {signal} = request;
+      const start = performance.now();
       try {
-        const result = await getFeaturedCurrent();
-        if (!mounted) return;
-        const current = result.placement || null;
-        setPlacement(current);
-        // The server owns rotation and expiry; refresh near the next boundary.
-        timeout = setTimeout(load, Math.max(1000,Math.min(60000,Number(result.refreshAfterMs) || 60000)));
+        const result = await getFeaturedCurrent(signal);
+        if (signal.aborted) return;
+        const {remaining,delay} = placementWindow(result,performance.now()-start);
+        clearTimeout(expiry);
+        setPlacement(remaining ? result.placement : null);
+        if (remaining) expiry = setTimeout(() => setPlacement(null),remaining);
+        timeout = setTimeout(load,delay);
       } catch {
-        if (mounted) {
-          setPlacement(null);
-          timeout = setTimeout(load, 60000);
-        }
+        if (signal.aborted) return;
+        clearTimeout(expiry);
+        setPlacement(null);
+        timeout = setTimeout(load,60000);
       }
     };
     load();
-    return () => { mounted = false; clearTimeout(timeout); };
+    window.addEventListener("focus",load);
+    return () => {
+      request?.abort();
+      clearTimeout(timeout);
+      clearTimeout(expiry);
+      window.removeEventListener("focus",load);
+    };
   }, []);
-  useEffect(() => {
-    if (!placement?.expiresAt) return undefined;
-    const time = new Date(placement.expiresAt).getTime() - Date.now();
-    if (time <= 0) { setPlacement(null); return undefined; }
-    const timer = setTimeout(() => setPlacement(null), time);
-    return () => clearTimeout(timer);
-  }, [placement?.bookingId, placement?.expiresAt]);
 
   useEffect(() => setImageFailed(false), [placement?.spaceId, placement?.imageUrl]);
 
