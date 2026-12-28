@@ -508,6 +508,22 @@ async function send(req, res) {
       const { rows: [sender] } = await run("SELECT is_active FROM users WHERE id=$1 FOR SHARE", [req.user.id]);
       if (!sender?.is_active) throw Object.assign(new Error("حساب کاربری فعال نیست."), {status:403, code:"CONTACT_DENIED"});
       await assertPairMayCommunicate(req.user.id, otherUserId, run);
+      // Recheck all current restrictions first. An acknowledged introduction
+      // must not run through nextIntroPending a second time on retry.
+      if (req.body.submissionId !== undefined) {
+        const submissions = require("../services/submissionE2E08.cjs");
+        const prior = await submissions.reserve(run, req.user.id, "chat:" + chat.id,
+          req.body.submissionId, {text}, id);
+        if (prior) {
+          const saved = await run(`SELECT id,chat_id,sender_id,text,created_at,read_at
+            FROM messages m WHERE id=$1 AND chat_id=$2 AND sender_id=$3
+              AND deleted_for_all_at IS NULL
+              AND NOT EXISTS (SELECT 1 FROM message_hidden_for_user h WHERE h.message_id=m.id AND h.user_id=$3)
+            FOR SHARE OF m`, [prior, chat.id, req.user.id]);
+          if (!saved.rowCount) throw submissions.conflict();
+          return {rows:saved.rows, introPending:locked.intro_pending, replayed:true};
+        }
+      }
       const introPending = acceptedCollaboration ? false : nextIntroPending({chat: {...current, intro_pending:locked.intro_pending}, senderId:req.user.id, hasMessages:rows.length > 0});
       const message = await insertMessage(run);
       await run(`UPDATE chats SET updated_at=NOW(), intro_pending=$2 WHERE id=$1`, [chat.id, introPending]);
@@ -529,8 +545,14 @@ async function send(req, res) {
     };
 
     const io = req.app.get("io");
+    if (result.replayed) return res.status(200).json({ok:true, replayed:true, message});
     if (io) {
-      io.to(`chat:${req.params.id}`).emit("chat:message", message);
+      io.to(`chat:${chat.id}`).emit("chat:message", message);
+      if (req.body.submissionId) {
+        io.to(`user:${req.user.id}`).emit("chat:confirmed", {
+          chatId:chat.id, submissionId:req.body.submissionId, messageId:row.id,
+        });
+      }
       io.to(`user:${chat.owner_id}`).emit("inbox:changed", { chatId: req.params.id });
       io.to(`user:${chat.requester_id}`).emit("inbox:changed", { chatId: req.params.id });
     }
@@ -638,23 +660,28 @@ async function markRead(req, res) {
     const chat = await getChatRow(req.params.id, req.user.id);
     if (!chat) return res.status(404).json({ ok: false, message: "گفتگو پیدا نشد." });
 
+    const ids = req.body?.messageIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200 || !ids.every(isSpaceId)) {
+      return res.status(400).json({ok:false, message:"پیام‌های نمایش‌داده‌شده مشخص نیستند."});
+    }
     const readAt = new Date();
     const result = await query(
       `UPDATE messages
        SET read_at = $3
-       WHERE chat_id = $1
+       WHERE chat_id = $1 AND id = ANY($4::uuid[])
          AND sender_id <> $2
          AND read_at IS NULL
          AND deleted_for_all_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM message_hidden_for_user h WHERE h.message_id=messages.id AND h.user_id=$2)
        RETURNING id`,
-      [req.params.id, req.user.id, readAt]
+      [chat.id, req.user.id, readAt, ids]
     );
 
     const io = req.app.get("io");
     if (io && result.rowCount > 0) {
-      io.to(`chat:${req.params.id}`).emit("chat:read", {
-        chatId: req.params.id,
+      io.to(`chat:${chat.id}`).emit("chat:read", {
+        chatId: chat.id,
+        messageIds: result.rows.map(row => row.id),
         readerId: req.user.id,
         readAt,
       });

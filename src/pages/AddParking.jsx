@@ -6,7 +6,8 @@ import { showInSiteAlert } from "../utils/inSiteDialog";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { createSpace } from "../services/spaceService";
-import { getAuthToken } from "../services/authService";
+import { beginSubmission, confirmed, retryMessage } from "../utils/submissionE2E08";
+import { getAuthToken, getCurrentSessionUser } from "../services/authService";
 import ImageUploader from "../components/ImageUploader";
 import VideoUploader from "../components/VideoUploader";
 import NeshanLocationPicker from "../components/NeshanLocationPicker";
@@ -224,6 +225,7 @@ function AddParking() {
   const [currentStep, setCurrentStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const publishingRef = useRef(false);
+  const submission = useRef(null);
   const mapJourneyRef = useRef(null);
 
   // Scroll only after an explicit city choice, not on every keyboard input.
@@ -511,7 +513,7 @@ function AddParking() {
     setLoading(true);
 
     try {
-      await createSpace({
+      const payload = {
           listingType:
             form.listingType,
 
@@ -600,8 +602,11 @@ function AddParking() {
           phoneVisible: form.phoneVisible === true,
           agencyNetworkConsent: Boolean(form.agencyNetworkConsent),
           location: form.location,
-
-        });
+      };
+      const actor = getCurrentSessionUser();
+      const attempt = beginSubmission(submission, actor?.backendId || actor?.id || actor?.uid, payload);
+      await createSpace({ ...payload, submissionId: attempt.id });
+      confirmed(submission, attempt);
 
       showInSiteAlert("آگهی با موفقیت ثبت شد.", "ثبت آگهی");
 
@@ -620,7 +625,7 @@ function AddParking() {
         setErrors(old=>({...old,shopRental:reason}));
         setCurrentStep(1);
       }
-      showInSiteAlert(reason || "خطا در ثبت آگهی. دوباره تلاش کنید.", "ثبت آگهی");
+      showInSiteAlert(retryMessage({ message:reason }) || "خطا در ثبت آگهی. دوباره تلاش کنید.", "ثبت آگهی");
     } finally {
       publishingRef.current = false;
       setLoading(false);

@@ -122,14 +122,19 @@ async function discardDraft(url,owner) {
 }
 // The same transaction writes the listing and transfers or withdraws its references.
 // Lock the listing version that the controller actually validated.
-async function write(owner, prior, next, sql, args) {
+async function write(owner, prior, next, sql, args, beforeCreate) {
   const old=names(prior || {},owner);
   const added=names(next || {},owner,true);
   const keys=[...new Set([...old,...added])].sort();
   const newVideo=next?.media_items?.find(item=>item?.type==="video");
   const oldVideo=prior?.media_items?.find(item=>item?.type==="video");
-  if (!prior && !keys.length && !newVideo) return pool.query(sql,args);
+  if (!prior && !keys.length && !newVideo && !beforeCreate) return pool.query(sql,args);
   return transaction(async c=>{
+    // Resolve a previous success before consuming any photo/video drafts.
+    if (!prior && beforeCreate) {
+      const earlier = await beforeCreate(c.query.bind(c));
+      if (earlier) return earlier;
+    }
     if (prior) {
       const current=await c.query("SELECT 1 FROM spaces WHERE id=$1 AND xmin::text=$2 AND owner_id=$3 FOR UPDATE",
         [prior.id,prior.revision,owner]);

@@ -17,6 +17,8 @@ import TrustSafetyActions from "../components/TrustSafetyActions";
 import { unblockUser } from "../services/trustSafetyService";
 import { showInSiteAlert, showInSiteConfirm } from "../utils/inSiteDialog";
 import { canVisitListing, sameConversation, onPageReturn } from "../utils/communicationE2E04";
+import { beginSubmission, confirmed, retryMessage } from "../utils/submissionE2E08";
+import { createTimeline, watchVisibleMessages } from "../utils/chatTimelineE2E08";
 import "./Chat.css";
 
 function Chat({ parkings = [] }) {
@@ -40,12 +42,20 @@ function Chat({ parkings = [] }) {
   const [blockedByMe, setBlockedByMe] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
   const messagesRef = useRef(null);
+  const timeline = useRef(null);
+  const submission = useRef(null);
+  const busy = useRef(false);
+  const [disconnected, setDisconnected] = useState(false);
+  const [loadedScope, setLoadedScope] = useState("");
   const parking = useMemo(
     () => parkings.find((item) => String(item.id) === String(parkingId)),
     [parkings, parkingId]
   );
   const userId = user?.backendId || user?.id || user?.uid || "";
   const isOwner = Boolean(parking?.ownerId && userId === parking.ownerId);
+  const scope = JSON.stringify([userId, parkingId, requestedConversationId, requestedChatType]);
+  const canStart = Boolean(requestedConversationId || parking || requestedChatType === "agency");
+  const ownerStarting = !requestedConversationId && isOwner;
   const awaitingReply = introPending && chat?.requesterId === userId;
 
   useEffect(() => subscribeToAuth(setUser), []);
@@ -53,6 +63,20 @@ function Chat({ parkings = [] }) {
   useEffect(() => {
     let active = true;
 
+    setChat(null);
+    setMessages([]);
+    setLoading(true);
+    setError("");
+    setLoadedScope(scope);
+    setDisconnected(false);
+    setSending(false);
+    setDeletingMessageId(null);
+    busy.current = false;
+    submission.current = null;
+    setMessageText("");
+    setSendError("");
+    setChatBlocked(false);
+    setBlockedByMe(false);
     const prepare = async () => {
       if (!userId) {
         if (active) {
@@ -63,8 +87,6 @@ function Chat({ parkings = [] }) {
       }
 
       try {
-        setLoading(true);
-        setError("");
         let nextChat;
 
         if (requestedConversationId) {
@@ -76,8 +98,8 @@ function Chat({ parkings = [] }) {
         else {
           // New work matches can arrive before App refreshes its public list.
           // createOrGetChat re-checks status, owner and work admission server-side.
-          if (!parking && requestedChatType !== "agency") throw new Error("آگهی پیدا نشد.");
-          if (isOwner) throw new Error("برای پاسخ به متقاضی، گفتگو را از بخش «گفتگوهای من» باز کنید.");
+          if (!canStart) throw new Error("آگهی پیدا نشد.");
+          if (ownerStarting) throw new Error("برای پاسخ به متقاضی، گفتگو را از بخش «گفتگوهای من» باز کنید.");
           nextChat = await createOrGetChat(parkingId, requestedChatType);
           if (!active) return;
           if (String(nextChat.parkingId).toLowerCase() !== parkingId.toLowerCase()) {
@@ -91,23 +113,19 @@ function Chat({ parkings = [] }) {
             },
             { replace: true }
           );
+          return;
         }
 
         if (!active) return;
         setChat(nextChat);
         setIntroPending(nextChat.introPending === true);
-        const loaded = await getMessages(nextChat.id);
-        if (!active) return;
-        setMessages(loaded);
-        await markChatRead(nextChat.id).catch(() => {});
       } catch (e) {
         if (active) {
           setChat(null);
           setMessages([]);
           setError(e.message || "آماده‌سازی گفتگو انجام نشد.");
+          setLoading(false);
         }
-      } finally {
-        if (active) setLoading(false);
       }
     };
 
@@ -115,16 +133,60 @@ function Chat({ parkings = [] }) {
     return () => {
       active = false;
     };
-  }, [userId, parkingId, requestedConversationId, requestedChatType, parking, isOwner, setSearchParams, navigate]);
+  }, [userId, parkingId, requestedConversationId, requestedChatType, canStart, ownerStarting, scope, setSearchParams, navigate]);
 
   useEffect(() => {
-    if (!chat?.id) return undefined;
-
+    if (!chat?.id || loadedScope !== scope || !requestedConversationId) return undefined;
     let active = true;
+    const stream = createTimeline(chat.id, setMessages);
+    timeline.current = stream;
+    let fetching = false, again = false, retry, ready = false, joined = false, controller;
+    // A GET made before admission may miss messages. Sync once more only after
+    // the server confirms room membership, and never race two snapshots.
+    async function sync() {
+      if (!active) return;
+      if (fetching) { again = true; return; }
+      fetching = true;
+      clearTimeout(retry);
+      const start = stream.begin();
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const rows = await getMessages(chat.id, controller.signal);
+        if (!active) return;
+        stream.history(start, rows);
+        ready = true;
+        setLoading(false);
+        setError("");
+        setDisconnected(!joined);
+      } catch (e) {
+        if (!active) return;
+        if ([401,403,404].includes(e.status)) {
+          setMessages([]);
+          setChat(null);
+          setError(e.message);
+          setLoading(false);
+          again = false;
+          return;
+        }
+        if (!ready) {
+          setError("ارتباط با گفتگو برقرار نشد. در حال تلاش مجدد…");
+          setLoading(false);
+        }
+        setDisconnected(true);
+        retry = setTimeout(sync, 4500);
+      } finally {
+        clearTimeout(timeout);
+        fetching = false;
+        if (again && active) { again = false; void sync(); }
+      }
+    }
+    let statusVersion = 0;
     const refreshLegalStatus = async () => {
+      const version = ++statusVersion;
       try {
         const status = await getChatLegalStatus(chat.id);
-        if (!active) return;
+        if (!active || version !== statusVersion) return;
         setIntroPending(status.introPending === true);
         setBlockedByMe(Boolean(status.blockedByMe));
 
@@ -170,43 +232,65 @@ function Chat({ parkings = [] }) {
     const legalTimer = window.setInterval(refreshLegalStatus, 3000);
 
     const cleanupChat = subscribeChat(chat.id, {
-      onMessage: async (message) => {
+      onJoined() {
+        joined = true;
+        sync();
+        refreshLegalStatus();
+      },
+      onDisconnect() {
+        joined = false;
+        setDisconnected(true);
+      },
+      onMessage(message) {
+        ++statusVersion;
         if (typeof message.introPending === "boolean") setIntroPending(message.introPending);
-        setMessages((current) =>
-          current.some((item) => item.id === message.id) ? current : [...current, message]
-        );
-        if (message.senderId !== userId) await markChatRead(chat.id).catch(() => {});
+        stream.message(message);
       },
-      onDeleted: ({ messageId, deletedAt }) => {
-        setMessages((current) =>
-          current.map((item) =>
-            item.id === messageId
-              ? { ...item, text: "این پیام حذف شده است", deletedForAllAt: deletedAt }
-              : item
-          )
-        );
+      onConfirmed({submissionId}) {
+        const pending = submission.current;
+        if (pending?.id !== submissionId) return;
+        confirmed(submission, pending);
+        setMessageText(value => JSON.stringify(value.trim()) === pending.value ? "" : value);
+        setSendError("");
       },
-      onRead: ({ readAt, readerId }) => {
-        if (readerId === userId) return;
-        setMessages((current) =>
-          current.map((item) =>
-            item.senderId === userId && !item.readAt ? { ...item, readAt } : item
-          )
-        );
+      onDeleted: ({ messageId, deletedAt }) => stream.remove(messageId, deletedAt),
+      onRead: ({ readAt, readerId, messageIds }) => {
+        if (readerId !== userId) stream.receipt(messageIds, readAt);
       },
     });
-
+    sync();
+    const stop = onPageReturn(sync);
+    window.addEventListener("online", sync);
     return () => {
       active = false;
+      timeline.current = null;
+      controller?.abort();
+      clearTimeout(retry);
       window.clearInterval(legalTimer);
+      window.removeEventListener("online", sync);
+      stop();
       cleanupChat?.();
     };
-  }, [chat?.id, userId]);
+  }, [chat?.id, userId, loadedScope, scope, requestedConversationId]);
+
+  useEffect(() => {
+    const stream = timeline.current;
+    if (loading || !stream || !messagesRef.current || !chat?.id || loadedScope !== scope) return;
+    return watchVisibleMessages(messagesRef.current, async ids => {
+      if (timeline.current !== stream) return;
+      const result = await markChatRead(chat.id, ids);
+      if (timeline.current === stream) stream.receipt(ids, result.readAt);
+    }, stream.pendingReads);
+  }, [loading, messages, chat?.id, scope, loadedScope]);
 
   useEffect(() => {
     if (loading || !messagesRef.current) return;
     const pane = messagesRef.current;
+    // Do not count off-screen history swept past by the initial auto-scroll.
+    const behavior = pane.style.scrollBehavior;
+    pane.style.scrollBehavior = "auto";
     pane.scrollTop = pane.scrollHeight;
+    pane.style.scrollBehavior = behavior;
   }, [loading, chat?.id, messages.length, chatBlocked]);
 
   const formatDate = (value) =>
@@ -227,17 +311,25 @@ function Chat({ parkings = [] }) {
     if (String(chat.parkingId).toLowerCase() !== parkingId.toLowerCase() ||
         chat.id !== requestedConversationId.toLowerCase()) return;
 
+    const stream = timeline.current;
+    if (!stream || busy.current) return;
+    busy.current = true;
     setSending(true);
     setSendError("");
+    let attempt;
     try {
-      const message = await sendMessage(chat.id, text);
-      if (typeof message.introPending === "boolean") setIntroPending(message.introPending);
-      setMessageText("");
-      setMessages((current) =>
-        current.some((item) => item.id === message.id) ? current : [...current, message]
-      );
+      attempt = beginSubmission(submission, scope, text);
+      const message = await sendMessage(chat.id, text, attempt.id);
+      if (timeline.current !== stream) return;
+      if (submission.current === attempt) {
+        confirmed(submission, attempt);
+        if (typeof message.introPending === "boolean") setIntroPending(message.introPending);
+        setMessageText(value => value.trim() === text ? "" : value);
+      }
+      stream.message(message);
     } catch (e) {
-      const message = e.message || "ارسال پیام انجام نشد.";
+      if (timeline.current !== stream || (attempt && submission.current !== attempt)) return;
+      const message = retryMessage(e) || "ارسال پیام انجام نشد.";
       if (e.code === "CONTACT_AWAITING_REPLY") setIntroPending(true);
       if (/دستور مقام قضایی|دستور مدیریت حقوقی|مدیریت فضاجو|غیرفعال است|محدودیت گفتگو|مسدود کرده|امکان شروع یا ادامه گفتگو/.test(message)) {
         setChatBlocked(true);
@@ -245,25 +337,23 @@ function Chat({ parkings = [] }) {
       }
       setSendError(message);
     } finally {
-      setSending(false);
+      if (timeline.current === stream) {
+        busy.current = false;
+        setSending(false);
+      }
     }
   };
 
   const handleDeleteMessage = async (message) => {
     if (!chat?.id || deletingMessageId || message.deletedForAllAt) return;
+    const stream = timeline.current;
     const accepted = await showInSiteConfirm("این پیام برای هر دو نفر حذف شود؟", "حذف پیام برای همه");
     if (!accepted) return;
 
     setDeletingMessageId(message.id);
     try {
       const result = await deleteMessageForAll(chat.id, message.id);
-      setMessages((current) =>
-        current.map((item) =>
-          item.id === message.id
-            ? { ...item, text: "این پیام حذف شده است", deletedForAllAt: result.deletedAt }
-            : item
-        )
-      );
+      if (timeline.current === stream) stream?.remove(message.id, result.deletedAt);
     } catch (e) {
       showInSiteAlert(e.message || "حذف پیام انجام نشد.", "حذف پیام");
     } finally {
@@ -273,6 +363,7 @@ function Chat({ parkings = [] }) {
 
   const handleDeleteForMe = async (message) => {
     if (!chat?.id || deletingMessageId) return;
+    const stream = timeline.current;
     const accepted = await showInSiteConfirm(
       "این پیام فقط از گفتگوی شما پنهان شود؟ طرف مقابل همچنان آن را می‌بیند.",
       "حذف برای من"
@@ -282,7 +373,7 @@ function Chat({ parkings = [] }) {
     setDeletingMessageId(message.id);
     try {
       await deleteMessageForMe(chat.id, message.id);
-      setMessages((current) => current.filter((item) => item.id !== message.id));
+      if (timeline.current === stream) stream?.hide(message.id);
       window.dispatchEvent(new Event("fazajoo:inbox-changed"));
     } catch (e) {
       showInSiteAlert(e.message || "حذف پیام برای من انجام نشد.", "حذف برای من");
@@ -371,7 +462,7 @@ function Chat({ parkings = [] }) {
   const chatHomePath = user?.accountType === "agent" && user?.agencyStatus === "approved" ? "/agency/inbox" : "/inbox";
   const safeMessageCount = messages.length.toLocaleString("fa-IR");
 
-  if (loading) {
+  if (loading || loadedScope !== scope) {
     return (
       <main className="chat-page fj-chat-cm02">
         <section className="chat-hero">
@@ -467,6 +558,7 @@ function Chat({ parkings = [] }) {
               </header>
 
               <div className="chat-box__stats">
+                {disconnected && <span className="chat-info-pill" role="status">در انتظار اتصال دوباره به گفتگو…</span>}
                 <span className="chat-info-pill">{safeMessageCount} پیام در این گفتگو</span>
                 {chatBlocked && <span className="chat-info-pill cm02-limited">ارسال پیام محدود است</span>}
               </div>
@@ -486,7 +578,9 @@ function Chat({ parkings = [] }) {
                           <span>{formatDate(message.createdAt)}</span>
                         </div>
                       )}
-                      <div className="chat-message-row">
+                      <div className="chat-message-row"
+                        data-unread-id={message.senderId !== userId && !message.readAt && !message.deletedForAllAt
+                          ? message.id : undefined}>
                         <ChatMessage
                           message={message}
                           isMine={message.senderId === userId}

@@ -731,17 +731,30 @@ async function create(req, res) {
     if (space.video && !isVideoOwnedByUser(space.video, req.user.id)) return res.status(403).json({ ok: false, message: "ویدئوی آگهی متعلق به این حساب نیست." });
     if (error) return res.status(400).json({ ok: false, message: error });
     const id = crypto.randomUUID();
+    const { submissionId, ...payload } = req.body;
+    const beforeCreate = submissionId === undefined ? null : async run => {
+      const submissions = require("../services/submissionE2E08.cjs");
+      const prior = await submissions.reserve(run, req.user.id, "space", submissionId, payload, id);
+      if (!prior) return null;
+      const saved = await run(`SELECT ${FIELDS} FROM spaces
+        WHERE id=$1 AND owner_id=$2 FOR SHARE`, [prior, req.user.id]);
+      if (!saved.rowCount) throw submissions.conflict();
+      return { rows:saved.rows, replayed:true };
+    };
     const result = await images.write(req.user.id, null, {image_url:space.imageUrl, image_urls:space.imageUrls, media_items:space.mediaItems},
       `INSERT INTO spaces (id,listing_type,category,custom_category,category_label,status,title,city,area,price,price_type,phone,image_url,image_urls,residential_details,villa_details,garden_details,description,agency_network_consent,location_lat,location_lng,media_items,owner_id,shop_details,space_attributes,phone_visible)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,$15::jsonb,$16::jsonb,$17::jsonb,$18,$19,$20,$21,$22::jsonb,$23,$24::jsonb,$25::jsonb,$26)
        RETURNING ${FIELDS}`,
-      [id, space.listingType, space.category, space.customCategory, space.categoryLabel, space.status, space.title, space.city, space.area, space.price, space.priceType, space.phone, space.imageUrl, JSON.stringify(space.imageUrls), JSON.stringify(space.residentialDetails), JSON.stringify(space.villaDetails), JSON.stringify(space.gardenDetails), space.description, space.agencyNetworkConsent, space.locationLat, space.locationLng, JSON.stringify(space.mediaItems), req.user.id, JSON.stringify(space.shopDetails), JSON.stringify(space.spaceAttributes), space.phoneVisible]
+      [id, space.listingType, space.category, space.customCategory, space.categoryLabel, space.status, space.title, space.city, space.area, space.price, space.priceType, space.phone, space.imageUrl, JSON.stringify(space.imageUrls), JSON.stringify(space.residentialDetails), JSON.stringify(space.villaDetails), JSON.stringify(space.gardenDetails), space.description, space.agencyNetworkConsent, space.locationLat, space.locationLng, JSON.stringify(space.mediaItems), req.user.id, JSON.stringify(space.shopDetails), JSON.stringify(space.spaceAttributes), space.phoneVisible],
+      beforeCreate
     );
     const createdSpace = mapSpace(result.rows[0], { includePhone: true, includeExactLocation: true });
+    if (result.replayed) return res.status(200).json({ok:true, replayed:true, space:createdSpace});
     createNotificationsForNewOffer(createdSpace, req.user.id);
     return res.status(201).json({ ok: true, message: "آگهی با موفقیت ثبت شد.", space: createdSpace });
   } catch (error) {
     if (error.statusCode === 409) return res.status(409).json({ok:false, message:error.message});
+    if (error.code === "CONTACT_SUBMISSION_INVALID") return res.status(400).json({ok:false, message:error.message});
     console.error("Create space error:", error);
     return res.status(500).json({ ok: false, message: "ثبت آگهی انجام نشد." });
   }

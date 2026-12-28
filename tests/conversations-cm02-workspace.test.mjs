@@ -25,7 +25,7 @@ test('chat scroll stays inside message pane, not whole document',()=>{
  assert.match(chatCss,/\.fj-chat-cm02 \.chat-box__messages \{[^}]*overflow-y: auto/);
 });
 test('send, read, delete, moderation and agency navigation are retained',()=>{
- for(const s of ['sendMessage(chat.id, text)','markChatRead(nextChat.id)','deleteMessageForAll(chat.id, message.id)','deleteMessageForMe(chat.id, message.id)','getChatLegalStatus(chat.id)','subscribeChat(chat.id','handleUnblockInsideChat','chatBlocked ||','|| chatBlocked','/agency/inbox','TrustSafetyActions','maxLength={2000}','(message.readAt ? 15 : 1440) * 60000'].filter(s=>s!=='chatBlocked ||')) assert.ok(chat.includes(s),s);
+ for(const s of ['sendMessage(chat.id, text, attempt.id)','watchVisibleMessages(messagesRef.current','markChatRead(chat.id, ids)','deleteMessageForAll(chat.id, message.id)','deleteMessageForMe(chat.id, message.id)','getChatLegalStatus(chat.id)','subscribeChat(chat.id','handleUnblockInsideChat','chatBlocked ||','|| chatBlocked','/agency/inbox','TrustSafetyActions','maxLength={2000}','(message.readAt ? 15 : 1440) * 60000'].filter(s=>s!=='chatBlocked ||')) assert.ok(chat.includes(s),s);
 });
 test('composer and blocked state stay accessible in scoped compact layout',async () =>{
  assert.match(chatCss,/\.fj-chat-cm02 \.chat-form \{[^}]*grid-template-columns: minmax\(0,1fr\) auto/);

@@ -53,19 +53,19 @@ export async function createOrGetChat(spaceId, chatType = "personal") {
     })
   ).chat;
 }
-export async function getMessages(chatId) { return (await request(`/chats/${chatId}/messages`)).messages || []; }
+export async function getMessages(chatId, signal) { return (await request(`/chats/${chatId}/messages`, {cache:"no-store", signal})).messages || []; }
 export async function getChatLegalStatus(chatId) {
   return await request(`/chats/${chatId}/legal-status`);
 }
-export async function sendMessage(chatId, text) { return (await request(`/chats/${chatId}/messages`, { method: "POST", body: JSON.stringify({ text }) })).message; }
+export async function sendMessage(chatId, text, submissionId) { return (await request(`/chats/${chatId}/messages`, { method: "POST", body: JSON.stringify({ text, submissionId }) })).message; }
 export async function deleteMessageForAll(chatId, messageId) {
   return request(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`, { method: "DELETE" });
 }
 export async function deleteMessageForMe(chatId, messageId) {
   return request(`/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/for-me`, { method: "DELETE" });
 }
-export async function markChatRead(chatId) {
-  const result = await request(`/chats/${chatId}/read`, { method: "POST", body: "{}" });
+export async function markChatRead(chatId, messageIds) {
+  const result = await request(`/chats/${chatId}/read`, { method: "POST", body: JSON.stringify({messageIds}) });
   // The header badge may miss the server socket event. Notify it locally after a confirmed read.
   if (typeof window !== "undefined") window.dispatchEvent(new Event("fazajoo:inbox-changed"));
   return result;
@@ -84,17 +84,44 @@ export function subscribeInboxChanged(handler) {
   return () => s.off("inbox:changed", handler);
 }
 
-export function subscribeChat(chatId, { onMessage, onRead, onDeleted }) {
+export function subscribeChat(chatId, { onMessage, onRead, onDeleted, onJoined, onDisconnect, onConfirmed }) {
   const s = getSocket();
   if (!s || !chatId) return () => {};
-  s.emit("chat:join", chatId);
-  if (onMessage) s.on("chat:message", onMessage);
-  if (onRead) s.on("chat:read", onRead);
-  if (onDeleted) s.on("chat:deleted", onDeleted);
+  let live = true, retry, generation = 0;
+  const events = {
+    "chat:message":onMessage, "chat:read":onRead, "chat:deleted":onDeleted,
+    "chat:confirmed":onConfirmed,
+  };
+  const handlers = Object.entries(events).map(([name, fn]) => [name, data => {
+    if (live && data?.chatId === chatId) fn?.(data);
+  }]);
+  function join() {
+    clearTimeout(retry);
+    const current = ++generation;
+    s.timeout(7000).emit("chat:join", chatId, (err, joined) => {
+      if (!live || current !== generation || !s.connected) return;
+      if (!err && joined === true) onJoined?.();
+      else {
+        onDisconnect?.();
+        retry = setTimeout(join, 15000);
+      }
+    });
+  }
+  function disconnected() {
+    ++generation;
+    clearTimeout(retry);
+    onDisconnect?.();
+  }
+  handlers.forEach(([event, fn]) => s.on(event, fn));
+  s.on("connect", join);
+  s.on("disconnect", disconnected);
+  if (s.connected) join();
   return () => {
-    if (onMessage) s.off("chat:message", onMessage);
-    if (onRead) s.off("chat:read", onRead);
-    if (onDeleted) s.off("chat:deleted", onDeleted);
-    s.emit("chat:leave", chatId);
+    live = false;
+    clearTimeout(retry);
+    s.off("connect", join);
+    s.off("disconnect", disconnected);
+    handlers.forEach(([event, fn]) => s.off(event, fn));
+    if (s.connected) s.emit("chat:leave", chatId);
   };
 }

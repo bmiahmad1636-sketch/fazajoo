@@ -193,7 +193,7 @@ io.on(
     socket.on(
       "chat:join",
       async (
-        chatId
+        chatId, acknowledge
       ) => {
         try {
           if (!(await validSession(socket.userId,socket.sessionId,socket.authVersion))) {
@@ -245,9 +245,10 @@ io.on(
           if (
             result.rows[0]
           ) {
-            socket.join(
+            await socket.join(
               `chat:${chatId}`
             );
+            if (typeof acknowledge === "function") acknowledge(true);
           }
 
         } catch (error) {
@@ -270,7 +271,8 @@ io.on(
 );
 
 
-require("./services/featuredShowcase.service").ready().then(() =>
+require("./services/submissionE2E08.cjs").ready()
+  .then(() => require("./services/featuredShowcase.service").ready()).then(() =>
   require("./services/chatLifecycleCM03.service").ensureChatLifecycle().then(()=>require("./services/enforcementE2E05.cjs").ready()).then(() => server.listen(
   env.PORT,
   env.HOST,
@@ -308,7 +310,7 @@ require("./services/featuredShowcase.service").ready().then(() =>
     );
   }
 ))).catch((error) => {
-  console.error("E2E06, E2E05 or CM03 startup protection failed:", error.code || error.name);
+  console.error("E2E08, E2E06, E2E05 or CM03 startup protection failed:", error.code || error.name);
   process.exit(1);
 });
 
